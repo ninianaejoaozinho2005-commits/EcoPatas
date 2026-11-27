@@ -27,6 +27,8 @@ EcoPatas/
 ├─ index.html          → página única (hero + resultados + como funciona + rodapé)
 ├─ css/style.css       → estilos e responsividade
 ├─ js/pontos.js        → BASE DE DADOS dos pontos de coleta + configurações
+├─ js/coordenadas.js   → latitude/longitude de cada ponto (uma linha por ponto)
+├─ js/regioes.js       → regiões do mapa redondo do topo da página
 ├─ js/app.js           → lógica: CEP → coordenadas → distância → mapa
 └─ OsAssets/           → logo e ilustração da marca
 ```
@@ -51,9 +53,27 @@ Cada ponto precisa destes campos:
 | `telefone` | `'(11) 90000-0000'` | opcional |
 | `horario` | `'Seg a sex, 9h às 18h'` | |
 | `materiais` | `['medicamentos', 'racao']` | use os ids de `ECOPATAS_MATERIAIS` |
-| `lat` | `-23.5505` | latitude |
-| `lng` | `-46.6333` | longitude |
+| `lat` / `lng` | — | **ficam em `js/coordenadas.js`**, não mais aqui (veja abaixo) |
 | `obs` | `'Retirar senha na recepção'` | opcional |
+
+### Onde mudar latitude e longitude
+
+Abra `js/coordenadas.js`. Cada ponto tem **uma linha**, ligada pelo `id`:
+
+```js
+'sp-pinheiros-loja-novidario': { lat: -23.5670, lng: -46.6920 }, // Loja Novidário
+```
+
+Troque só os dois números. Ponto novo: cadastre em `pontos.js` e acrescente uma linha aqui
+(sem linha, o ponto não aparece e o console do navegador avisa qual faltou).
+
+### Os dois mapas
+
+- **Mapa redondo do topo** → mostra as *regiões atendidas* de `js/regioes.js`.
+- **Mapa dos resultados** → mostra os *pontos de coleta* de `js/pontos.js` + `js/coordenadas.js`.
+
+Os dois usam o Google Maps e a mesma chave, mas listas diferentes. Para mudar uma região,
+edite a linha dela em `js/regioes.js` (`lat`, `lng`, `nome`, `descricao`).
 
 ### Como descobrir latitude e longitude
 

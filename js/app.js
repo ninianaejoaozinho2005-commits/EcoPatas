@@ -32,12 +32,17 @@
     // Tamanho, em metros, do círculo que representa a imprecisão do CEP informado.
     raioIncertezaCepMetros: 700,
     // BrasilAPI: devolve o endereço do CEP e, na maioria dos casos, também as coordenadas.
-    apiBrasilApi: 'https://brasilapi.com.br/api/cep/v2/',
-    // ViaCEP: o plano B. Devolve o endereço quando a BrasilAPI não responde.
-    apiViaCep: 'https://viacep.com.br/ws/',
-    // Nominatim: converte endereço em coordenadas e coordenadas em endereço.
-    apiNominatim: 'https://nominatim.openstreetmap.org/',
-    // Liga/desliga os avisos de "dados de demonstração" na tela.
+    apiOpenCEP: 'https://opencep.com/v1/',
+    // CEP Lite: alternativa para consulta de CEP.
+    apiCepLite: 'https://ceplite.com.br/',
+    // Geoapify: conversão de endereços em coordenadas.
+    apiGeoapify: 'https://api.geoapify.com/v1/geocode/search',
+    // Google: alternativa para geocodificação.
+    apiGoogleGeocoding: 'https://maps.googleapis.com/maps/api/geocode/json',
+
+    // NOVO: false = vale a lat/lng de js/coordenadas.js (sua edição manda). true = o site troca pela coordenada do CEP do ponto.
+    refinarPorCep: false,
+
     modoDemonstracao: true
   // Fecha o objeto PADRAO.
   };
@@ -51,14 +56,31 @@
   // NOVO: lista só com os "id" dos materiais válidos (os de js/materiais.js).
   var IDS_VALIDOS = MATERIAIS.map(function (mat) { return mat.id; });
   // NOVO: refaz cada ponto descartando materiais antigos que não existem mais na lista nova.
+  // NOVO: tabela de coordenadas (js/coordenadas.js): chave = id do ponto, valor = { lat, lng }. Se faltar o arquivo, vira objeto vazio.
+  var COORDENADAS = window.ECOPATAS_COORDENADAS || {};
   PONTOS = PONTOS.map(function (ponto) {
-    // Copia o ponto (para não mexer no original) e troca só o campo "materiais".
+    // NOVO: procura a linha de coordenadas deste ponto pelo id (se não achar, usa objeto vazio).
+    var coord = COORDENADAS[ponto.id] || {};
+    // Copia o ponto (para não mexer no original), acrescenta lat/lng e troca só o campo "materiais".
     return Object.assign({}, ponto, {
+      // NOVO: latitude vinda de coordenadas.js (se não houver, aceita a que ainda estiver escrita no próprio ponto).
+      lat: coord.lat != null ? coord.lat : ponto.lat,
+      // NOVO: longitude, com a mesma regra da latitude.
+      lng: coord.lng != null ? coord.lng : ponto.lng,
       // filter mantém apenas os ids que aparecem em IDS_VALIDOS (indexOf diferente de -1).
       materiais: (ponto.materiais || []).filter(function (id) { return IDS_VALIDOS.indexOf(id) !== -1; })
     // Fecha o objeto com o campo novo.
     });
-  // Fecha o map da limpeza.
+  // Fecha o map da limpeza (agora encadeado com o filtro abaixo).
+  // NOVO: descarta pontos sem coordenada válida (evita erro nas contas de distância e no mapa).
+  }).filter(function (ponto) {
+    // NOVO: um ponto só vale se lat e lng forem números finitos.
+    var ok = isFinite(ponto.lat) && isFinite(ponto.lng) && ponto.lat !== null && ponto.lng !== null;
+    // NOVO: avisa no console qual ponto ficou sem coordenada, para você achar e corrigir.
+    if (!ok && window.console) console.warn('EcoPatas: ponto sem coordenadas em js/coordenadas.js ->', ponto.id);
+    // NOVO: devolve true (mantém) ou false (descarta) o ponto.
+    return ok;
+  // NOVO: fecha o filtro de pontos válidos.
   });
 
   // Chave da API do Google Maps (fornecida por você). É ela que habilita o mapa dos pontos.
@@ -1068,10 +1090,12 @@
   var mapaHero = null;
   // Guarda o marcador laranja da região do usuário no mapa redondo.
   var marcadorUsuarioHero = null;
-  // NOVO: marcadores do mapa redondo indexados pelo id do ponto.
-  var estadoHero = {};
+  // MUDANÇA: lista de REGIÕES do mapa redondo (js/regioes.js); é independente da lista de pontos de coleta.
+  var REGIOES = Array.isArray(window.ECOPATAS_REGIOES) ? window.ECOPATAS_REGIOES : [];
+  // NOVO: um único balão de informação reaproveitado por todas as regiões (mais leve que um balão por marcador).
+  var balaoRegiao = null;
 
-  // Cria o mapa redondo e espalha um ponto verde para cada ponto de coleta.
+  // Cria o mapa redondo e espalha um marcador para cada REGIÃO (e não mais para cada ponto de coleta).
   async function iniciarMapaHero() {
     // Se a caixa do mapa não existir no HTML, não há o que desenhar.
     if (!el.mapaHero) return;
@@ -1093,31 +1117,40 @@
       clickableIcons: false
     // Fecha as opções do mapa.
     });
-    // Cria uma "caixa" que vai crescer até caber todos os pontos.
+    // NOVO: cria o balão (InfoWindow) que mostra o nome e a descrição da região clicada.
+    balaoRegiao = new maps.InfoWindow();
+    // Cria uma "caixa" que vai crescer até caber todas as regiões.
     var limites = new maps.LatLngBounds();
-    // Para cada ponto de coleta cadastrado...
-    PONTOS.forEach(function (ponto) {
-      // ...monta a posição dele.
-      var pos = { lat: ponto.lat, lng: ponto.lng };
+    // MUDANÇA: para cada REGIÃO cadastrada em regioes.js...
+    REGIOES.forEach(function (regiao) {
+      // ...monta a posição dela.
+      var pos = { lat: regiao.lat, lng: regiao.lng };
       // ...aumenta a caixa para incluir essa posição.
       limites.extend(pos);
-      // ...e desenha uma bolinha branca com borda verde (o mesmo estilo dos pontinhos do mapa antigo).
-      // MUDANÇA: guarda o marcador em estadoHero[id] para poder mover a bolinha quando o CEP trouxer a posição exata.
-      estadoHero[ponto.id] = new maps.Marker({
-        // Onde a bolinha fica.
+      // ...e desenha um marcador teal cheio com borda branca (diferente das bolinhas do mapa de resultados).
+      var marcador = new maps.Marker({
+        // Onde o marcador fica.
         position: pos,
-        // Em qual mapa ela aparece.
+        // Em qual mapa ele aparece.
         map: mapaHero,
         // Texto que aparece ao passar o mouse.
-        title: ponto.nome,
-        // Desenho da bolinha: um círculo simples do próprio Google.
-        icon: { path: maps.SymbolPath.CIRCLE, scale: 5, fillColor: '#FFFFFF', fillOpacity: 1, strokeColor: '#347271', strokeWeight: 2 }
+        title: regiao.nome,
+        // Desenho: círculo do próprio Google, teal da marca com borda branca (mesmas cores do site).
+        icon: { path: maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#347271', fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 2 }
       // Fecha o marcador.
       });
-    // Fecha o forEach dos pontos.
+      // NOVO: ao clicar no marcador, mostra o balão com nome e descrição da região.
+      marcador.addListener('click', function () {
+        // Escreve o conteúdo do balão (escaparHtml protege contra caracteres especiais).
+        balaoRegiao.setContent('<b>' + escaparHtml(regiao.nome) + '</b><br>' + escaparHtml(regiao.descricao || ''));
+        // Abre o balão grudado no marcador clicado.
+        balaoRegiao.open(mapaHero, marcador);
+      // Fecha o ouvinte de clique.
+      });
+    // Fecha o forEach das regiões.
     });
-    // Se existir algum ponto, enquadra o mapa para mostrar todos (24 = margem em pixels).
-    if (PONTOS.length) mapaHero.fitBounds(limites, 24);
+    // Se existir alguma região, enquadra o mapa para mostrar todas (24 = margem em pixels).
+    if (REGIOES.length) mapaHero.fitBounds(limites, 24);
   // Fecha a função iniciarMapaHero.
   }
 
@@ -1414,12 +1447,7 @@
     return mudou;
   }
 
-  // Move as bolinhas do mapa redondo para as posições refinadas.
-  function atualizarMarcadoresHero() {
-    PONTOS.forEach(function (ponto) {
-      if (estadoHero[ponto.id]) estadoHero[ponto.id].setPosition({ lat: ponto.lat, lng: ponto.lng });
-    });
-  }
+  // REMOVIDO: atualizarMarcadoresHero. O mapa redondo agora usa regiões fixas, então não precisa mais mover marcadores após o refino por CEP.
 
   // Consulta (poucas por vez) os CEPs ainda desconhecidos e atualiza os pontos.
   async function refinarPontosPorCep() {
@@ -1463,25 +1491,27 @@
     }
     await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
     gravarCacheCep(cache);
-    // Passo 3: se algo mudou, redesenha o mapa redondo e refaz a busca atual (a ordem por distância pode mudar).
+    // Passo 3: se algo mudou, refaz a busca atual (a ordem por distância pode mudar). MUDANÇA: não mexe mais no mapa redondo.
     if (mudou) {
-      atualizarMarcadoresHero();
       if (estado.usuario) await aplicarBusca(estado.usuario);
     }
   }
 
   // Espera a página ficar ociosa (ou 1,5 s) para não competir com o carregamento inicial.
   function agendarRefinoPorCep() {
+    // NOVO: se refinarPorCep estiver desligado (padrão), não consulta nenhum CEP e as coordenadas de coordenadas.js ficam como você escreveu.
+    if (!CFG.refinarPorCep) return;
     var iniciar = function () { refinarPontosPorCep().catch(function () { /* falha de rede: mantém posições reserva */ }); };
     if (window.requestIdleCallback) window.requestIdleCallback(iniciar, { timeout: 3000 });
     else setTimeout(iniciar, 1500);
   }
 
   // NOVO (opcional): no console do navegador, digite ecopatasExportarCoordenadas() para copiar as coordenadas
-  // exatas já resolvidas e colar em js/pontos.js, deixando-as fixas (sem depender de consulta nenhuma).
+  // exatas já resolvidas e colar em js/coordenadas.js, deixando-as fixas (sem depender de consulta nenhuma).
   window.ecopatasExportarCoordenadas = function () {
     var linhas = PONTOS.filter(function (p) { return p.refinado; }).map(function (p) {
-      return "{ id: '" + p.id + "', lat: " + p.lat + ', lng: ' + p.lng + ' }';
+      // MUDANÇA: formato igual ao de js/coordenadas.js, é só colar lá (substitui a linha do mesmo id).
+      return "  '" + p.id + "': { lat: " + p.lat + ', lng: ' + p.lng + ' },';
     });
     console.log(linhas.join(',\n'));
     return linhas.length + ' pontos com coordenada exata pelo CEP';

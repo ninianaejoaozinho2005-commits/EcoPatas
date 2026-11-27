@@ -96,8 +96,8 @@
         <div class="hero-art">
           
           <figure class="mapa-redondo" id="mapa-redondo"><!-- moldura que envolve o mapa redondo e a legenda -->
-            <div class="mapa-redondo__mapa" id="mapa-hero" role="img" aria-label="Mapa com os pontos de coleta no estado de São Paulo"></div><!-- caixa redonda onde o Google Maps é desenhado pelo app.js -->
-            <figcaption class="mapa-redondo__legenda">Rede de pontos de coleta em São Paulo</figcaption><!-- legenda embaixo do mapa -->
+            <div class="mapa-redondo__mapa" id="mapa-hero" role="img" aria-label="Mapa com as regiões atendidas no estado de São Paulo"></div><!-- MUDANÇA: texto acessível agora fala de regiões (o mapa usa js/regioes.js), não de pontos -->
+            <figcaption class="mapa-redondo__legenda">Regiões atendidas em São Paulo</figcaption><!-- MUDANÇA: legenda trocada, pois o mapa mostra regiões e não pontos de coleta -->
           </figure><!-- fim da moldura do mapa redondo -->
 
           <img
@@ -245,6 +245,8 @@
     referrerpolicy="no-referrer-when-downgrade"
   ></script>
   <script src="js/pontos.js"></script>
+  <script src="js/coordenadas.js"></script><!-- NOVO: latitude/longitude de cada ponto de coleta (carrega antes do app.js) -->
+  <script src="js/regioes.js"></script><!-- NOVO: regiões do mapa redondo do topo (carrega antes do app.js) -->
   <script src="js/materiais.js"></script><!-- NOVO: lista de itens aceitos (substitui a lista antiga do pontos.js) -->
   <script src="js/app.js"></script>
 </body>
