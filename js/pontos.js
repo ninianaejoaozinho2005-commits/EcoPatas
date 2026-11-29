@@ -7,7 +7,11 @@
    para validar a experiencia da tela. Substitua por dados reais antes de
    publicar o site.
 
-   COMO CADASTRAR UM PONTO REAL
+   NOVO: QUANDO planilhaUrl (mais abaixo) ESTA PREENCHIDA, OS PONTOS VEM DA PLANILHA ONLINE
+   e a lista deste arquivo vira apenas o "plano B" (usada se a planilha nunca tiver carregado).
+   Quem edita a planilha NAO precisa mexer aqui.
+
+   COMO CADASTRAR UM PONTO REAL (so se NAO for usar a planilha)
    ----------------------------
    Cada item da lista precisa destes campos:
 
@@ -57,14 +61,28 @@ window.ECOPATAS_CONFIG = {
      O CEP nao aponta uma casa, e sim uma faixa de ruas. */
   raioIncertezaCepMetros: 700,
 
+  /* ======================================================================
+     PLANILHA EM TEMPO REAL  <<< PREENCHA AQUI DEPOIS DE PUBLICAR A PLANILHA >>>
+     Cole entre as aspas o link CSV da planilha (passo a passo no LEIA-ME.md).
+     Deixe '' (vazio) para o site usar os pontos escritos neste arquivo.
+     ====================================================================== */
+  planilhaUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQUcIfPeYmn4KO_xswJh4DJDrpMGFAvAS7PxbUDtLfF90wGAZtyAR7xDAh2nCSPForckAVpMJ0Nx5oH/pub?gid=548658189&single=true&output=csv',
+
+  /* De quantos em quantos minutos o site confere se a planilha mudou (com a aba aberta). */
+  planilhaAtualizaMin: 2,
+
   /* Servicos publicos usados na busca por CEP (nao exigem chave de API) */
-    apiOpenCEP: 'https://opencep.com/v1/',
-    // CEP Lite: alternativa para consulta de CEP.
-    apiCepLite: 'https://ceplite.com.br/',
-    // Geoapify: conversão de endereços em coordenadas.
-    apiGeoapify: 'https://api.geoapify.com/v1/geocode/search',
-    // Google: alternativa para geocodificação.
-    apiGoogleGeocoding: 'https://maps.googleapis.com/maps/api/geocode/json',
+  /* CORRECAO: estes 3 enderecos tinham sumido e causavam o falso "erro de conexao" ao digitar o CEP. */
+  apiBrasilApi: 'https://brasilapi.com.br/api/cep/v2/',      // 1a opcao: endereco + coordenadas
+  apiViaCep: 'https://viacep.com.br/ws/',                    // 2a opcao: endereco
+  apiNominatim: 'https://nominatim.openstreetmap.org/',      // converte endereco em coordenadas
+  apiOpenCEP: 'https://opencep.com/v1/',                     // 3a opcao (so se as outras falharem)
+  // CEP Lite: alternativa para consulta de CEP (reservado, ainda nao usado pelo app.js).
+  apiCepLite: 'https://ceplite.com.br/',
+  // Geoapify: conversão de endereços em coordenadas (reservado, ainda nao usado pelo app.js).
+  apiGeoapify: 'https://api.geoapify.com/v1/geocode/search',
+  // Google: alternativa para geocodificação (reservado, ainda nao usado pelo app.js).
+  apiGoogleGeocoding: 'https://maps.googleapis.com/maps/api/geocode/json',
 
   /* E-mail de contato exigido pela politica de uso do Nominatim (OSM).
      Troque por um e-mail valido do projeto para uso em producao. */

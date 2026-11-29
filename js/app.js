@@ -7,6 +7,9 @@
 
    Todo o calculo acontece no navegador: nada e enviado para servidores do
    projeto, apenas consultas publicas de CEP e geocodificacao.
+
+   NOVO: os pontos podem vir de uma planilha online (Google Planilhas), lida por
+   js/planilha.js e atualizada em tempo real. Veja o LEIA-ME.md.
    ========================================================================== */
 // Começa aqui uma "função que se executa sozinha" (em inglês, IIFE): tudo o que
 // for criado dentro dela fica privado, sem vazar para o resto da página.
@@ -31,7 +34,19 @@
     limitePontos: 8,
     // Tamanho, em metros, do círculo que representa a imprecisão do CEP informado.
     raioIncertezaCepMetros: 700,
+    // CORREÇÃO DO "ERRO DE CONEXÃO": estes 3 endereços tinham sumido da configuração, mas as funções de
+    // consulta de CEP (mais abaixo) continuavam usando eles. Sem o endereço, o pedido ia para "undefined..." e falhava.
     // BrasilAPI: devolve o endereço do CEP e, na maioria dos casos, também as coordenadas.
+    apiBrasilApi: 'https://brasilapi.com.br/api/cep/v2/',
+    // ViaCEP: 2ª opção, devolve só o endereço (as coordenadas vêm do Nominatim).
+    apiViaCep: 'https://viacep.com.br/ws/',
+    // Nominatim (OpenStreetMap): converte endereço escrito em coordenadas.
+    apiNominatim: 'https://nominatim.openstreetmap.org/',
+    // NOVO: link da planilha publicada (CSV). Vazio = o site usa os pontos de js/pontos.js. Veja o LEIA-ME.
+    planilhaUrl: '',
+    // NOVO: de quantos em quantos minutos o site confere se a planilha mudou (enquanto a aba está aberta).
+    planilhaAtualizaMin: 2,
+    // OpenCEP: 3ª opção de consulta de CEP (só entra se as duas primeiras falharem).
     apiOpenCEP: 'https://opencep.com/v1/',
     // CEP Lite: alternativa para consulta de CEP.
     apiCepLite: 'https://ceplite.com.br/',
@@ -49,39 +64,136 @@
 
   // Mescla três fontes de configuração: os valores PADRAO e depois o que você escreveu em pontos.js (o seu vence).
   var CFG = Object.assign({}, PADRAO, window.ECOPATAS_CONFIG || {});
-  // Lê a lista de pontos de coleta de pontos.js; se ela não existir, vira lista vazia e o site não quebra.
-  var PONTOS = Array.isArray(window.ECOPATAS_PONTOS) ? window.ECOPATAS_PONTOS : [];
   // Lê a lista de materiais aceitos (é ela que gera os filtros de material da tela).
   var MATERIAIS = Array.isArray(window.ECOPATAS_MATERIAIS) ? window.ECOPATAS_MATERIAIS : [];
   // NOVO: lista só com os "id" dos materiais válidos (os de js/materiais.js).
   var IDS_VALIDOS = MATERIAIS.map(function (mat) { return mat.id; });
-  // NOVO: refaz cada ponto descartando materiais antigos que não existem mais na lista nova.
   // NOVO: tabela de coordenadas (js/coordenadas.js): chave = id do ponto, valor = { lat, lng }. Se faltar o arquivo, vira objeto vazio.
   var COORDENADAS = window.ECOPATAS_COORDENADAS || {};
-  PONTOS = PONTOS.map(function (ponto) {
-    // NOVO: procura a linha de coordenadas deste ponto pelo id (se não achar, usa objeto vazio).
-    var coord = COORDENADAS[ponto.id] || {};
-    // Copia o ponto (para não mexer no original), acrescenta lat/lng e troca só o campo "materiais".
-    return Object.assign({}, ponto, {
-      // NOVO: latitude vinda de coordenadas.js (se não houver, aceita a que ainda estiver escrita no próprio ponto).
-      lat: coord.lat != null ? coord.lat : ponto.lat,
-      // NOVO: longitude, com a mesma regra da latitude.
-      lng: coord.lng != null ? coord.lng : ponto.lng,
-      // filter mantém apenas os ids que aparecem em IDS_VALIDOS (indexOf diferente de -1).
-      materiais: (ponto.materiais || []).filter(function (id) { return IDS_VALIDOS.indexOf(id) !== -1; })
-    // Fecha o objeto com o campo novo.
+
+  // ------------------------------------------------------------------------
+  // NOVO: PONTOS VINDOS DA PLANILHA ONLINE (Google Planilhas)
+  // ------------------------------------------------------------------------
+
+  // Leitor da planilha (js/planilha.js). Se esse arquivo não carregar, vale null e o site usa js/pontos.js como antes.
+  var PLANILHA = window.EcoPatasPlanilha || null;
+  // Nome com que a última planilha baixada fica guardada no navegador (abre o site já com os dados certos, sem esperar a internet).
+  var CHAVE_CACHE_PLANILHA = 'ecopatas_planilha_csv_v1';
+  // Nome com que as posições descobertas (endereço -> latitude/longitude) ficam guardadas no navegador.
+  var CHAVE_CACHE_COORDS = 'ecopatas_coords_pontos_v1';
+  // Se a busca da posição de um endereço falhar, só tenta de novo depois de 24 horas (evita insistir à toa).
+  var TENTAR_DE_NOVO_MS = 24 * 60 * 60 * 1000;
+  // Caixa (retângulo) do estado de São Paulo: posições fora dela são descartadas por parecerem erradas.
+  var CAIXA_SP = { latMin: -25.4, latMax: -19.7, lngMin: -53.2, lngMax: -44.1 };
+
+  // Lê algo guardado no navegador (devolve "padrao" se não existir ou se o navegador bloquear).
+  function lerStorage(chave, padrao) {
+    // try/catch: alguns navegadores (modo privado) não deixam usar o armazenamento; aí seguimos sem ele.
+    try { var bruto = localStorage.getItem(chave); return bruto ? JSON.parse(bruto) : padrao; } catch (e) { return padrao; }
+  // Fecha lerStorage.
+  }
+  // Guarda algo no navegador (se não der, o site continua funcionando, só sem guardar).
+  function gravarStorage(chave, valor) {
+    try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) { /* sem armazenamento: ignora */ }
+  // Fecha gravarStorage.
+  }
+
+  // SEMENTE: posições já conferidas à mão em js/coordenadas.js, indexadas por CEP + endereço.
+  // Assim, os pontos antigos aparecem no lugar certo na hora, mesmo vindos da planilha (que não tem latitude/longitude).
+  var SEMENTE = (function () {
+    // Tabela vazia para preencher.
+    var tabela = {};
+    // Sem o leitor da planilha não há como montar a chave: devolve vazio.
+    if (!PLANILHA) return tabela;
+    // Para cada ponto cadastrado em js/pontos.js...
+    (Array.isArray(window.ECOPATAS_PONTOS) ? window.ECOPATAS_PONTOS : []).forEach(function (p) {
+      // ...pega a posição dele em js/coordenadas.js (pelo id).
+      var c = COORDENADAS[p.id];
+      // Se existir, guarda com a chave "CEP + endereço".
+      if (c && isFinite(c.lat) && isFinite(c.lng)) tabela[PLANILHA.chaveDoPonto(p)] = { lat: c.lat, lng: c.lng };
+    // Fecha o forEach.
     });
-  // Fecha o map da limpeza (agora encadeado com o filtro abaixo).
-  // NOVO: descarta pontos sem coordenada válida (evita erro nas contas de distância e no mapa).
-  }).filter(function (ponto) {
-    // NOVO: um ponto só vale se lat e lng forem números finitos.
-    var ok = isFinite(ponto.lat) && isFinite(ponto.lng) && ponto.lat !== null && ponto.lng !== null;
-    // NOVO: avisa no console qual ponto ficou sem coordenada, para você achar e corrigir.
-    if (!ok && window.console) console.warn('EcoPatas: ponto sem coordenadas em js/coordenadas.js ->', ponto.id);
-    // NOVO: devolve true (mantém) ou false (descarta) o ponto.
-    return ok;
-  // NOVO: fecha o filtro de pontos válidos.
-  });
+    // Entrega a tabela pronta.
+    return tabela;
+  // Fecha e executa a função da semente.
+  })();
+
+  // Completa a latitude/longitude dos pontos da planilha usando o que já se sabe (sem internet):
+  //   1) posição digitada na planilha  2) semente de coordenadas.js  3) posição descoberta antes e guardada no navegador.
+  function aplicarCoordenadasLocais(lista) {
+    // Lê as posições que o site já descobriu em visitas anteriores.
+    var cache = lerStorage(CHAVE_CACHE_COORDS, {});
+    // Devolve uma cópia de cada ponto, já com lat/lng quando possível.
+    return lista.map(function (p) {
+      // Já tem posição (digitada na planilha ou vinda de pontos.js)? Mantém.
+      if (isFinite(p.lat) && isFinite(p.lng)) return p;
+      // Sem leitor da planilha não há chave: segue sem posição.
+      if (!PLANILHA) return p;
+      // Chave deste ponto = CEP + endereço.
+      var chave = PLANILHA.chaveDoPonto(p);
+      // Procura na semente; se não houver, no que foi descoberto antes.
+      var achada = SEMENTE[chave] || (cache[chave] && cache[chave].lat != null ? cache[chave] : null);
+      // Se achou, devolve o ponto com a posição; se não, devolve como estava.
+      return achada ? Object.assign({}, p, { lat: achada.lat, lng: achada.lng }) : p;
+    // Fecha o map.
+    });
+  // Fecha aplicarCoordenadasLocais.
+  }
+
+  // Escolhe de onde vêm os pontos ao abrir o site:
+  // a última planilha guardada no navegador (se houver link da planilha) ou, senão, js/pontos.js.
+  function listaInicial() {
+    // Só tenta a planilha se o leitor existe e há link configurado.
+    if (PLANILHA && CFG.planilhaUrl) {
+      // Lê a última planilha guardada.
+      var guardado = lerStorage(CHAVE_CACHE_PLANILHA, null);
+      // Se existe, tenta converter (try/catch: um dado antigo estragado não pode derrubar o site).
+      if (guardado && guardado.texto) {
+        try {
+          var lista = PLANILHA.converter(guardado.texto, MATERIAIS);
+          if (lista.length) return aplicarCoordenadasLocais(lista);
+        } catch (e) { /* cache estragado: ignora e usa pontos.js */ }
+      // Fecha o if do guardado.
+      }
+    // Fecha o if da planilha.
+    }
+    // Plano B: os pontos escritos em js/pontos.js.
+    return window.ECOPATAS_PONTOS;
+  // Fecha listaInicial.
+  }
+
+  // MUDANÇA: a limpeza dos pontos virou uma função (prepararPontos) para poder ser repetida sempre que a planilha mudar.
+  // Recebe a lista "crua" e devolve só os pontos válidos, já com posição e materiais conferidos.
+  function prepararPontos(listaBruta) {
+    // Se vier algo que não é lista, trata como lista vazia (o site não quebra).
+    return (Array.isArray(listaBruta) ? listaBruta : []).map(function (ponto) {
+      // NOVO: procura a linha de coordenadas deste ponto pelo id (se não achar, usa objeto vazio).
+      var coord = COORDENADAS[ponto.id] || {};
+      // Copia o ponto (para não mexer no original), acrescenta lat/lng e troca só o campo "materiais".
+      return Object.assign({}, ponto, {
+        // NOVO: latitude vinda de coordenadas.js (se não houver, aceita a que ainda estiver escrita no próprio ponto).
+        lat: coord.lat != null ? coord.lat : ponto.lat,
+        // NOVO: longitude, com a mesma regra da latitude.
+        lng: coord.lng != null ? coord.lng : ponto.lng,
+        // filter mantém apenas os ids que aparecem em IDS_VALIDOS (indexOf diferente de -1).
+        materiais: (ponto.materiais || []).filter(function (id) { return IDS_VALIDOS.indexOf(id) !== -1; })
+      // Fecha o objeto com o campo novo.
+      });
+    // NOVO: descarta pontos sem coordenada válida (evita erro nas contas de distância e no mapa).
+    }).filter(function (ponto) {
+      // NOVO: um ponto só vale se lat e lng forem números finitos.
+      var ok = isFinite(ponto.lat) && isFinite(ponto.lng) && ponto.lat !== null && ponto.lng !== null;
+      // NOVO: avisa no console qual ponto ficou sem posição (pode estar só aguardando a busca automática pelo CEP).
+      if (!ok && window.console) console.warn('EcoPatas: ponto ainda sem posição no mapa ->', ponto.nome || ponto.id);
+      // NOVO: devolve true (mantém) ou false (descarta) o ponto.
+      return ok;
+    // Fecha o filtro de pontos válidos.
+    });
+  // Fecha prepararPontos.
+  }
+
+  // Lista de pontos em uso AGORA. É "var" (e não fixa) porque troca sozinha quando a planilha muda.
+  var PONTOS = prepararPontos(listaInicial());
 
   // Chave da API do Google Maps (fornecida por você). É ela que habilita o mapa dos pontos.
   var CHAVE_GOOGLE_MAPS = 'AIzaSyA3MOQzJGJizX-gfOvHDndy-Us9UlQ9His';
@@ -410,6 +522,25 @@
   // Fecha a função consultarViaCep.
   }
 
+  // OpenCEP: 3ª opção, só usada se BrasilAPI e ViaCEP falharem. Devolve os mesmos campos do ViaCEP.
+  function consultarOpenCep(cep) {
+    // Monta a URL juntando o endereço da API com o CEP (somente números).
+    return buscarJson(CFG.apiOpenCEP + cep).then(function (dados) {
+      // Sem dados ou com aviso de erro: o CEP não existe.
+      if (!dados || dados.erro || dados.error) throw new Error('CEP não encontrado');
+      // Deu certo: entrega os dados de endereço.
+      return dados;
+    // Se o servidor respondeu 404, também significa "CEP não existe" (e não "sem internet").
+    }, function (erro) {
+      // Troca a mensagem técnica por uma que a tela sabe explicar.
+      if (erro && erro.message && erro.message.indexOf('(404)') !== -1) throw new Error('CEP não encontrado');
+      // Qualquer outro erro segue como estava.
+      throw erro;
+    // Fecha o then.
+    });
+  // Fecha a função consultarOpenCep.
+  }
+
   // Nominatim (OpenStreetMap): converte um endereço escrito em coordenadas.
   function geocodificar(consulta) {
     // Monta a URL da consulta. Os pedaços importantes:
@@ -454,10 +585,34 @@
   // Fecha a função geocodificarReverso.
   }
 
+  // Transforma os dados de endereço do ViaCEP/OpenCEP (mesmos nomes de campo) em { lat, lng, ... }.
+  // NOVO: separa este trecho para ser usado pelas duas fontes sem repetir código.
+  function resolverPorEndereco(dados, cep, origem) {
+    // Texto do endereço que aparece para a pessoa: rua, bairro e cidade/UF (filter(Boolean) descarta vazios).
+    var endereco = [dados.logradouro, dados.bairro, dados.localidade + ' - ' + dados.uf]
+      .filter(Boolean).join(', ');
+    // Busca completa no mapa: começa pela rua (mais preciso).
+    var consultaCompleta = [dados.logradouro, dados.bairro, dados.localidade, dados.uf, 'Brasil']
+      .filter(Boolean).join(', ');
+    // Busca de reserva, sem a rua: usada se o mapa não conhecer a rua (CEPs de ruas novas ou de cidades pequenas).
+    var consultaSemRua = [dados.bairro, dados.localidade, dados.uf, 'Brasil']
+      .filter(Boolean).join(', ');
+    // Tenta a busca completa; se o mapa não achar, tenta só pelo bairro/cidade.
+    return geocodificar(consultaCompleta).catch(function () {
+      return geocodificar(consultaSemRua);
+    // Quando uma das buscas der certo, devolve o resultado no formato padrão.
+    }).then(function (geo) {
+      return { lat: geo.lat, lng: geo.lng, cep: cep, endereco: endereco, origem: origem };
+    // Fecha o then.
+    });
+  // Fecha resolverPorEndereco.
+  }
+
   // CEP -> { lat, lng, endereco, cep, origem }
-  // Esta é a função principal da busca. Estratégia em duas tentativas:
+  // Esta é a função principal da busca. Estratégia em três tentativas:
   //   1) BrasilAPI (endereço + coordenadas);
-  //   2) ViaCEP (endereço) + Nominatim (coordenadas).
+  //   2) ViaCEP (endereço) + Nominatim (coordenadas);
+  //   3) NOVO: OpenCEP (endereço) + Nominatim (coordenadas).
   function localizarPorCep(cep) {
     // TENTATIVA 1: pergunta para a BrasilAPI.
     return consultarBrasilApi(cep).then(function (dados) {
@@ -479,37 +634,29 @@
       // Fecha o bloco do if.
       }
 
-      // Se a BrasilAPI não mandou coordenadas, montamos um endereço completo
-      // (com "Brasil" no final) para o Nominatim conseguir localizar.
-      var consulta = [dados.street, dados.neighborhood, dados.city, dados.state, 'Brasil']
-        .filter(Boolean).join(', ');
-
-      // Geocodifica esse endereço e devolve as coordenadas obtidas,
-      // registrando que a fonte agora foi o OpenStreetMap.
-      return geocodificar(consulta).then(function (geo) {
-        return { lat: geo.lat, lng: geo.lng, cep: cep, endereco: endereco, origem: 'OpenStreetMap' };
-      });
+      // Se a BrasilAPI não mandou coordenadas, reaproveita o mesmo caminho das outras fontes:
+      // traduz o endereço em coordenadas pelo OpenStreetMap (os campos da BrasilAPI são convertidos para os nomes do ViaCEP).
+      return resolverPorEndereco({
+        logradouro: dados.street, bairro: dados.neighborhood, localidade: dados.city, uf: dados.state
+      }, cep, 'OpenStreetMap');
     // O catch abaixo só roda se a TENTATIVA 1 falhar por qualquer motivo:
     // CEP inexistente, internet fora, serviço fora do ar, etc.
     }).catch(function () {
       // TENTATIVA 2: pergunta o endereço para o ViaCEP.
       return consultarViaCep(cep).then(function (dados) {
-        // O ViaCEP usa outros nomes de campo: logradouro, bairro, localidade e uf.
-        var endereco = [dados.logradouro, dados.bairro, dados.localidade + ' - ' + dados.uf]
-          .filter(Boolean).join(', ');
-        // Monta o texto que será pesquisado no mapa. Começa pela rua (mais preciso);
-        // se a rua não existir, sobram bairro, cidade e UF.
-        var consulta = [dados.logradouro, dados.bairro, dados.localidade, dados.uf, 'Brasil']
-          .filter(Boolean).join(', ');
-
-        // Traduz esse endereço em coordenadas pelo Nominatim e devolve o resultado,
-        // registrando que duas fontes foram usadas desta vez.
-        return geocodificar(consulta).then(function (geo) {
-          return { lat: geo.lat, lng: geo.lng, cep: cep, endereco: endereco, origem: 'ViaCEP + OpenStreetMap' };
-        });
+        // Traduz o endereço em coordenadas pelo Nominatim.
+        return resolverPorEndereco(dados, cep, 'ViaCEP + OpenStreetMap');
       // Fecha o then da tentativa 2.
       });
-    // Fecha o catch e o bloco da tentativa 1.
+    // Se a tentativa 2 também falhar, vem a terceira.
+    }).catch(function () {
+      // TENTATIVA 3: pergunta o endereço para o OpenCEP.
+      return consultarOpenCep(cep).then(function (dados) {
+        // Traduz o endereço em coordenadas pelo Nominatim.
+        return resolverPorEndereco(dados, cep, 'OpenCEP + OpenStreetMap');
+      // Fecha o then da tentativa 3.
+      });
+    // Fecha o catch e o bloco das tentativas.
     });
   // Fecha a função localizarPorCep.
   }
@@ -1199,7 +1346,12 @@
     if (texto.indexOf('não localizado') !== -1) {
       return 'Não conseguimos localizar esse endereço no mapa. Tente outro CEP da mesma região.';
     }
-    return 'Não foi possível consultar o CEP agora. Verifique a sua conexão e tente de novo.';
+    // NOVO: se o navegador sabe que está sem internet, diz isso; senão, o problema está nos serviços de CEP (e não na conexão da pessoa).
+    if (window.navigator && window.navigator.onLine === false) {
+      return 'Você parece estar sem internet. Verifique a conexão e tente de novo.';
+    }
+    // Serviços de CEP fora do ar ou lentos: sugere tentar de novo ou usar a localização.
+    return 'Não foi possível consultar o CEP agora. Tente novamente em instantes ou use a sua localização atual.';
   }
 
   function atualizarResumo(usuario, lista, proximo) {
@@ -1518,6 +1670,172 @@
   };
 
   /* ========================================================================
+     NOVO: PONTOS EM TEMPO REAL PELA PLANILHA
+     O que acontece: o site baixa a planilha, mostra os pontos, descobre sozinho a posição
+     (latitude/longitude) dos endereços novos e repete isso de tempos em tempos.
+     ====================================================================== */
+
+  // Último texto (CSV) recebido: serve para só refazer a tela quando a planilha realmente mudou.
+  var ultimoTextoPlanilha = (lerStorage(CHAVE_CACHE_PLANILHA, null) || {}).texto || '';
+  // Trava: impede duas atualizações ao mesmo tempo.
+  var planilhaOcupada = false;
+  // Hora da última consulta (evita consultar de novo em menos de 30 segundos).
+  var ultimaConsultaPlanilha = 0;
+
+  // Pausa (em milissegundos). O Nominatim pede no máximo 1 consulta por segundo.
+  function esperar(ms) {
+    // Devolve uma promessa que se resolve depois do tempo pedido.
+    return new Promise(function (resolver) { setTimeout(resolver, ms); });
+  // Fecha esperar.
+  }
+
+  // A posição está dentro do estado de São Paulo? (protege contra endereço achado no lugar errado)
+  function posicaoValida(lat, lng) {
+    // Compara com a caixa do estado.
+    return isFinite(lat) && isFinite(lng) &&
+      lat >= CAIXA_SP.latMin && lat <= CAIXA_SP.latMax && lng >= CAIXA_SP.lngMin && lng <= CAIXA_SP.lngMax;
+  // Fecha posicaoValida.
+  }
+
+  // Descobre a latitude/longitude de UM ponto novo, sem ninguém digitar números:
+  //   1) pelo CEP (BrasilAPI, que costuma devolver as coordenadas);
+  //   2) pelo endereço escrito (OpenStreetMap).
+  async function descobrirCoordenadas(ponto) {
+    // Só números do CEP.
+    var cep = soDigitos(ponto.cep);
+    // Passo 1: consulta pelo CEP, se ele tiver 8 números.
+    if (cep.length === 8) {
+      try {
+        // Pergunta à BrasilAPI.
+        var dados = await consultarBrasilApi(cep);
+        // Pega as coordenadas, se vieram.
+        var c = dados.location && dados.location.coordinates;
+        // Converte para número.
+        var lat = c ? parseFloat(c.latitude) : NaN;
+        var lng = c ? parseFloat(c.longitude) : NaN;
+        // Se estiverem dentro do estado, está resolvido.
+        if (posicaoValida(lat, lng)) return { lat: lat, lng: lng };
+      } catch (e) { /* CEP sem coordenadas ou serviço fora: tenta o passo 2 */ }
+    // Fecha o if do CEP.
+    }
+    // Passo 2: pelo endereço escrito.
+    try {
+      // Respeita o limite de 1 consulta por segundo do OpenStreetMap.
+      await esperar(1100);
+      // Monta "rua, bairro, cidade, UF, Brasil" ignorando partes vazias.
+      var geo = await geocodificar([ponto.endereco, ponto.bairro, ponto.cidade, ponto.uf || 'SP', 'Brasil'].filter(Boolean).join(', '));
+      // Aceita se estiver dentro do estado.
+      if (posicaoValida(geo.lat, geo.lng)) return { lat: geo.lat, lng: geo.lng };
+    } catch (e) { /* endereço não encontrado: devolve null abaixo */ }
+    // Não deu certo: devolve null (o ponto ficará de fora até alguém corrigir o endereço/CEP).
+    return null;
+  // Fecha descobrirCoordenadas.
+  }
+
+  // Procura a posição de todos os pontos da planilha que ainda não têm. Devolve true se descobriu alguma.
+  async function completarCoordenadas(lista) {
+    // Posições já descobertas antes.
+    var cache = lerStorage(CHAVE_CACHE_COORDS, {});
+    // Hora atual e marcador de "algo mudou".
+    var agora = Date.now();
+    var mudou = false;
+    // Percorre os pontos um a um (em fila, para não sobrecarregar o serviço).
+    for (var i = 0; i < lista.length; i++) {
+      // Ponto da vez.
+      var p = lista[i];
+      // Já tem posição digitada na planilha? Nada a fazer.
+      if (isFinite(p.lat) && isFinite(p.lng)) continue;
+      // Chave = CEP + endereço.
+      var chave = PLANILHA.chaveDoPonto(p);
+      // O que o navegador já sabe deste endereço.
+      var guardado = cache[chave];
+      // Já descoberto (ou vindo da semente)? Pula.
+      if (SEMENTE[chave] || (guardado && guardado.lat != null)) continue;
+      // Falhou há menos de 24 horas? Não insiste agora.
+      if (guardado && agora - guardado.t < TENTAR_DE_NOVO_MS) continue;
+      // Descobre a posição.
+      var achou = await descobrirCoordenadas(p);
+      // Guarda o resultado (ou a falha, com a hora) para não repetir a consulta.
+      cache[chave] = achou ? { lat: achou.lat, lng: achou.lng, t: agora } : { t: agora };
+      // Se achou, marca que há novidade; se não, avisa no console qual ponto precisa de atenção.
+      if (achou) mudou = true;
+      else if (window.console) console.warn('EcoPatas: não achei a posição de "' + p.nome + '". Confira o CEP e o endereço na planilha (ou preencha Latitude/Longitude).');
+    // Fecha o for.
+    }
+    // Guarda tudo no navegador.
+    gravarStorage(CHAVE_CACHE_COORDS, cache);
+    // Informa se houve novidade.
+    return mudou;
+  // Fecha completarCoordenadas.
+  }
+
+  // Troca a lista de pontos do site e refaz o que depende dela (filtros, números e resultado da busca atual).
+  function trocarPontos(lista) {
+    // Recalcula a lista válida, já com as posições conhecidas.
+    PONTOS = prepararPontos(aplicarCoordenadasLocais(lista));
+    // Redesenha os botões de filtro (as contagens mudam).
+    renderFiltros();
+    // Atualiza os números da seção "Impacto".
+    atualizarEstatisticas();
+    // Se a pessoa já fez uma busca, refaz o resultado com os pontos novos.
+    if (estado.usuario) aplicarBusca(estado.usuario);
+  // Fecha trocarPontos.
+  }
+
+  // Uma rodada completa: baixa a planilha, mostra os pontos e completa as posições que faltam.
+  async function atualizarPelaPlanilha() {
+    // Sem leitor, sem link, ou já ocupado: não faz nada.
+    if (!PLANILHA || !CFG.planilhaUrl || planilhaOcupada) return;
+    // Liga a trava e anota a hora.
+    planilhaOcupada = true;
+    ultimaConsultaPlanilha = Date.now();
+    try {
+      // Baixa o CSV e converte em pontos.
+      var texto = await PLANILHA.baixar(CFG.planilhaUrl);
+      var lista = PLANILHA.converter(texto, MATERIAIS);
+      // Resposta que não parece a planilha de pontos (ex.: página de erro): mantém os pontos atuais.
+      if (!lista.length) throw new Error('A planilha veio vazia ou fora do formato esperado');
+      // Só refaz a tela se o conteúdo mudou desde a última vez.
+      if (texto !== ultimoTextoPlanilha) {
+        // Lembra o texto novo e guarda no navegador (a próxima abertura do site já nasce atualizada).
+        ultimoTextoPlanilha = texto;
+        gravarStorage(CHAVE_CACHE_PLANILHA, { texto: texto, t: Date.now() });
+        // Mostra já os pontos que têm posição conhecida.
+        trocarPontos(lista);
+      // Fecha o if do texto mudado.
+      }
+      // Em segundo plano, descobre a posição dos endereços novos; se achar, atualiza a tela de novo.
+      if (await completarCoordenadas(lista)) trocarPontos(lista);
+    } catch (erro) {
+      // Falhou (sem internet, planilha fora do ar...): o site segue com os pontos que já tem.
+      if (window.console) console.warn('EcoPatas: não consegui atualizar pela planilha agora; mantendo os pontos atuais.', erro);
+    } finally {
+      // Desliga a trava, aconteça o que acontecer.
+      planilhaOcupada = false;
+    // Fecha o try/catch/finally.
+    }
+  // Fecha atualizarPelaPlanilha.
+  }
+
+  // Liga a atualização automática: ao abrir o site, a cada X minutos e quando a pessoa volta para a aba.
+  function agendarAtualizacaoPlanilha() {
+    // Sem link configurado, não há o que agendar (o site usa js/pontos.js).
+    if (!PLANILHA || !CFG.planilhaUrl) return;
+    // Primeira consulta já na abertura (sem travar o resto da página).
+    atualizarPelaPlanilha();
+    // Intervalo em minutos (mínimo 1) convertido para milissegundos.
+    var ms = Math.max(1, Number(CFG.planilhaAtualizaMin) || 2) * 60000;
+    // Repete só com a aba visível (não gasta internet com a aba escondida).
+    setInterval(function () { if (!document.hidden) atualizarPelaPlanilha(); }, ms);
+    // Ao voltar para a aba, confere de novo, se a última consulta tiver mais de 30 segundos.
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && Date.now() - ultimaConsultaPlanilha > 30000) atualizarPelaPlanilha();
+    // Fecha o ouvinte.
+    });
+  // Fecha agendarAtualizacaoPlanilha.
+  }
+
+  /* ========================================================================
      EVENTOS E INICIALIZACAO
      ====================================================================== */
 
@@ -1602,6 +1920,8 @@
     iniciarMapaHero();
     // NOVO: depois que a página terminou de carregar, refina a posição de cada ponto pelo CEP dele (sem travar a abertura do site).
     agendarRefinoPorCep();
+    // NOVO: liga a leitura da planilha em tempo real (só funciona se planilhaUrl estiver preenchida).
+    agendarAtualizacaoPlanilha();
 
     if (!PONTOS.length) {
       feedback('Nenhum ponto cadastrado em js/pontos.js. Adicione registros para a busca funcionar.', 'info');

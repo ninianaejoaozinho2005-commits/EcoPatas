@@ -28,6 +28,7 @@ EcoPatas/
 ├─ css/style.css       → estilos e responsividade
 ├─ js/pontos.js        → BASE DE DADOS dos pontos de coleta + configurações
 ├─ js/coordenadas.js   → latitude/longitude de cada ponto (uma linha por ponto)
+├─ js/planilha.js      → NOVO: lê a planilha online (Google Planilhas) e transforma em pontos
 ├─ js/regioes.js       → regiões do mapa redondo do topo da página
 ├─ js/app.js           → lógica: CEP → coordenadas → distância → mapa
 └─ OsAssets/           → logo e ilustração da marca
@@ -35,7 +36,51 @@ EcoPatas/
 
 ---
 
-## Como cadastrar os pontos reais
+## NOVO: pontos em tempo real pela planilha (recomendado)
+
+Quem cuida dos pontos **só edita a planilha** (`planilha_pontos_coleta_ecopatas.xlsx`, aba
+*Como editar* explica tudo em linguagem simples). O site lê a planilha pela internet e se atualiza
+sozinho, **sem mexer em código e sem precisar de latitude/longitude**: ao achar um endereço novo,
+o site descobre a posição pelo CEP/endereço e guarda o resultado no navegador.
+
+> Um arquivo `.xlsx` guardado no computador não consegue atualizar um site online.
+> Por isso a planilha precisa estar no **Google Planilhas** (grátis). O `.xlsx` serve só como ponto de partida.
+
+### Configuração (uma única vez, por quem administra o site)
+
+1. Entre no [Google Drive](https://drive.google.com), envie o arquivo `planilha_pontos_coleta_ecopatas.xlsx`,
+   dê dois cliques e escolha **Abrir com → Google Planilhas**. Depois, **Arquivo → Salvar como Planilhas Google**.
+2. Clique em **Compartilhar** e dê acesso de **Editor** para quem vai atualizar os pontos.
+3. Vá em **Arquivo → Compartilhar → Publicar na Web**. Em *Link*, escolha a aba **Pontos de coleta**
+   (não "Documento inteiro") e o formato **Valores separados por vírgula (.csv)**. Clique em **Publicar** e copie o link.
+4. Abra `js/pontos.js`, ache `planilhaUrl: ''` e cole o link entre as aspas:
+
+   ```js
+   planilhaUrl: 'https://docs.google.com/spreadsheets/d/e/XXXXXXXX/pub?gid=0&single=true&output=csv',
+   ```
+5. Pronto. Dali em diante, tudo que for alterado na planilha chega ao site sozinho.
+
+### Como funciona (para quem for dar manutenção)
+
+- Ao abrir o site, `js/app.js` baixa o CSV (`js/planilha.js`), mostra os pontos e repete a conferência a cada
+  `planilhaAtualizaMin` minutos (padrão 2) com a aba aberta. O Google leva alguns minutos para publicar uma edição.
+- A última planilha baixada fica guardada no navegador: nas visitas seguintes o site abre na hora e funciona mesmo sem internet.
+- Posição de cada ponto, nesta ordem: **(1)** Latitude/Longitude digitadas na planilha (opcional) → **(2)** posição já
+  conferida à mão em `js/coordenadas.js` (os 92 pontos antigos) → **(3)** posição descoberta antes e guardada no navegador →
+  **(4)** descoberta agora: CEP na BrasilAPI e, se faltar, endereço no OpenStreetMap.
+- Mudou o endereço/CEP de um ponto? A "chave" CEP + endereço muda, então o site busca a posição nova sozinho.
+- Se a planilha sair do ar, vier vazia ou com link errado, o site **mantém os pontos que já tinha**.
+- Sem `planilhaUrl` preenchido, o site continua usando os pontos de `js/pontos.js` e `js/coordenadas.js` (como antes).
+  **Mantenha esses dois arquivos**: eles são o plano B e a fonte das posições conferidas dos pontos antigos.
+- Ponto que não aparece? Abra o console do navegador (F12): o aviso *"não achei a posição de ..."* indica qual linha
+  tem CEP/endereço que o mapa não reconheceu. Corrija na planilha (ou preencha Latitude/Longitude).
+- Os títulos da linha 1 da planilha são lidos pelo nome (acentos e maiúsculas não importam), então as colunas podem
+  mudar de ordem. Para aceitar outro nome de coluna, edite `CAMPOS` em `js/planilha.js`.
+  Colunas de itens aceitos usam o mesmo nome do item em `ECOPATAS_MATERIAIS` (ex.: *Lacres de alumínio*).
+
+---
+
+## Como cadastrar os pontos reais (modo antigo, sem planilha)
 
 Abra `js/pontos.js` e edite a lista `window.ECOPATAS_PONTOS`.
 Cada ponto precisa destes campos:
@@ -98,6 +143,8 @@ Para incluir um material novo: acrescente um item nessa lista
 | `limitePontos` | quantos pontos exibir na lista e no mapa |
 | `raioIncertezaCepMetros` | raio do círculo de incerteza desenhado sobre o CEP |
 | `modoDemonstracao` | liga/desliga os avisos de dados de demonstração |
+| `planilhaUrl` | NOVO: link CSV da planilha publicada (vazio = usa os pontos deste arquivo) |
+| `planilhaAtualizaMin` | NOVO: de quantos em quantos minutos conferir se a planilha mudou |
 
 ---
 
@@ -108,6 +155,8 @@ Para incluir um material novo: acrescente um item nessa lista
    que costuma devolver o endereço e as coordenadas do CEP.
    Se ela falhar, o site usa o [ViaCEP](https://viacep.com.br/) para o endereço e o
    [Nominatim (OpenStreetMap)](https://nominatim.openstreetmap.org/) para as coordenadas.
+   Se o ViaCEP também falhar, tenta o [OpenCEP](https://opencep.com/). Os endereços dessas APIs ficam em
+   `js/pontos.js` (`apiBrasilApi`, `apiViaCep`, `apiNominatim`, `apiOpenCEP`); se algum sumir, o `app.js` tem um valor padrão.
 2. **Distância**: fórmula de Haversine (distância em linha reta, não distância de rua).
 3. **Ordenação**: do mais próximo para o mais distante; o primeiro é destacado em laranja.
 4. **Mapa**: [Leaflet](https://leafletjs.com/) com tiles claros do CARTO sobre dados do
