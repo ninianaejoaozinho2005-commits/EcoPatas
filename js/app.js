@@ -80,7 +80,8 @@
   // Nome com que a última planilha baixada fica guardada no navegador (abre o site já com os dados certos, sem esperar a internet).
   var CHAVE_CACHE_PLANILHA = 'ecopatas_planilha_csv_v1';
   // Nome com que as posições descobertas (endereço -> latitude/longitude) ficam guardadas no navegador.
-  var CHAVE_CACHE_COORDS = 'ecopatas_coords_pontos_v1';
+  // MUDANÇA: v2 -> v3 para o navegador esquecer posições erradas guardadas antes (ex.: ponto da Penha parando em Guarulhos).
+  var CHAVE_CACHE_COORDS = 'ecopatas_coords_pontos_v3';
   // Se a busca da posição de um endereço falhar, só tenta de novo depois de 24 horas (evita insistir à toa).
   var TENTAR_DE_NOVO_MS = 24 * 60 * 60 * 1000;
   // Caixa (retângulo) do estado de São Paulo: posições fora dela são descartadas por parecerem erradas.
@@ -493,6 +494,24 @@
   // Fecha a função buscarJson.
   }
 
+  // NOVO: hora da última consulta ao OpenStreetMap (Nominatim). Ele pede no máximo 1 consulta por segundo.
+  var ultimaNominatim = 0;
+
+  // NOVO: igual ao buscarJson, mas espera o tempo necessário para respeitar o limite do OpenStreetMap.
+  function buscarNominatim(url) {
+    // Quanto falta para completar ~1 segundo desde a última consulta (se já passou, não espera).
+    var espera = ultimaNominatim + 1050 - Date.now();
+    // Espera (se precisar) e só então faz a consulta, anotando a hora.
+    return (espera > 0 ? esperar(espera) : Promise.resolve()).then(function () {
+      // Anota a hora desta consulta.
+      ultimaNominatim = Date.now();
+      // Faz a consulta e devolve o JSON.
+      return buscarJson(url);
+    // Fecha o then.
+    });
+  // Fecha buscarNominatim.
+  }
+
   // BrasilAPI: devolve o endereço e, quando disponível, as coordenadas do CEP.
   // É a nossa fonte principal, porque já traz latitude e longitude.
   function consultarBrasilApi(cep) {
@@ -520,6 +539,59 @@
     // Fecha o then.
     });
   // Fecha a função consultarViaCep.
+  }
+
+  // NOVO: deixa um nome comparável (sem acento, sem pontuação, minúsculo): "São Paulo" vira "sao paulo".
+  function normalizarNome(texto) {
+    // normalize('NFD') separa a letra do acento; o primeiro replace apaga os acentos e o segundo, a pontuação.
+    return String(texto == null ? '' : texto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Fecha normalizarNome.
+  }
+
+  // NOVO: o resultado do mapa está na cidade esperada? É isto que impede o ponto de "pular" para uma rua
+  // de mesmo nome em OUTRA cidade (ex.: Penha, em São Paulo, caindo em Guarulhos).
+  function mesmaCidade(resultado, cidade) {
+    // Sem cidade esperada não há como conferir: aceita.
+    if (!normalizarNome(cidade)) return true;
+    // Dados de endereço que o mapa devolve (cidade, vila, município...).
+    var a = (resultado && resultado.address) || {};
+    // Confere só estes campos (o nome do ESTADO fica de fora de propósito: "São Paulo" também é o nome do estado!).
+    return [a.city, a.town, a.village, a.municipality].some(function (nome) {
+      return normalizarNome(nome) === normalizarNome(cidade);
+    // Fecha o some.
+    });
+  // Fecha mesmaCidade.
+  }
+
+  // NOVO: procura no mapa e devolve o primeiro resultado que esteja na cidade esperada.
+  // "parametros" pode ser { street: 'Rua X', city: 'São Paulo' } (busca estruturada) ou { q: 'texto livre' }.
+  function geocodificarNaCidade(parametros, cidade) {
+    // Pede até 5 resultados com os dados de endereço, só no Brasil, identificando o projeto.
+    var url = CFG.apiNominatim + 'search?format=json&limit=5&addressdetails=1&countrycodes=br' +
+      '&email=' + encodeURIComponent(CFG.contatoTecnico);
+    // Acrescenta cada parâmetro da busca.
+    Object.keys(parametros).forEach(function (chave) { url += '&' + chave + '=' + encodeURIComponent(parametros[chave]); });
+    // Consulta e escolhe o primeiro resultado que está na cidade certa.
+    return buscarNominatim(url).then(function (resultados) {
+      // filter fica só com os resultados da cidade esperada; [0] pega o melhor deles.
+      var certo = (resultados || []).filter(function (r) { return mesmaCidade(r, cidade); })[0];
+      // Nenhum resultado na cidade certa: é melhor não achar do que achar no lugar errado.
+      if (!certo) throw new Error('Endereço não localizado no mapa');
+      // O Nominatim chama a longitude de "lon".
+      return { lat: parseFloat(certo.lat), lng: parseFloat(certo.lon) };
+    // Fecha o then.
+    });
+  // Fecha geocodificarNaCidade.
+  }
+
+  // NOVO: confere se uma posição (já conhecida) está mesmo na cidade esperada. Devolve true, false ou null (não deu para conferir).
+  function posicaoEstaNaCidade(lat, lng, cidade) {
+    // Modo "reverso": das coordenadas para o endereço, no nível da cidade (zoom=10).
+    var url = CFG.apiNominatim + 'reverse?format=json&zoom=10&addressdetails=1' +
+      '&email=' + encodeURIComponent(CFG.contatoTecnico) + '&lat=' + lat + '&lon=' + lng;
+    // Se o resultado está na cidade, true; se o serviço falhar, null (não bloqueia por causa de uma falha de internet).
+    return buscarNominatim(url).then(function (r) { return mesmaCidade(r, cidade); }).catch(function () { return null; });
+  // Fecha posicaoEstaNaCidade.
   }
 
   // OpenCEP: 3ª opção, só usada se BrasilAPI e ViaCEP falharem. Devolve os mesmos campos do ViaCEP.
@@ -554,7 +626,7 @@
       '&q=' + encodeURIComponent(consulta);
 
     // Dispara a consulta e espera o resultado chegar.
-    return buscarJson(url).then(function (resultados) {
+    return buscarNominatim(url).then(function (resultados) {
       // Se vier uma lista vazia, não achamos o lugar: sinaliza erro.
       if (!resultados || !resultados.length) throw new Error('Endereço não localizado no mapa');
       // O Nominatim devolve texto, então convertemos para número com parseFloat.
@@ -577,7 +649,7 @@
 
     // Consulta o serviço e, se der certo, pega só o campo display_name,
     // que é o endereço completo em uma linha só.
-    return buscarJson(url)
+    return buscarNominatim(url)
       .then(function (dados) { return dados && dados.display_name ? dados.display_name : ''; })
       // Aqui a falha NÃO é um problema: se o endereço não vier, devolvemos texto vazio
       // e a tela simplesmente não mostra o complemento.
@@ -585,79 +657,64 @@
   // Fecha a função geocodificarReverso.
   }
 
-  // Transforma os dados de endereço do ViaCEP/OpenCEP (mesmos nomes de campo) em { lat, lng, ... }.
-  // NOVO: separa este trecho para ser usado pelas duas fontes sem repetir código.
-  function resolverPorEndereco(dados, cep, origem) {
-    // Texto do endereço que aparece para a pessoa: rua, bairro e cidade/UF (filter(Boolean) descarta vazios).
-    var endereco = [dados.logradouro, dados.bairro, dados.localidade + ' - ' + dados.uf]
-      .filter(Boolean).join(', ');
-    // Busca completa no mapa: começa pela rua (mais preciso).
-    var consultaCompleta = [dados.logradouro, dados.bairro, dados.localidade, dados.uf, 'Brasil']
-      .filter(Boolean).join(', ');
-    // Busca de reserva, sem a rua: usada se o mapa não conhecer a rua (CEPs de ruas novas ou de cidades pequenas).
-    var consultaSemRua = [dados.bairro, dados.localidade, dados.uf, 'Brasil']
-      .filter(Boolean).join(', ');
-    // Tenta a busca completa; se o mapa não achar, tenta só pelo bairro/cidade.
-    return geocodificar(consultaCompleta).catch(function () {
-      return geocodificar(consultaSemRua);
-    // Quando uma das buscas der certo, devolve o resultado no formato padrão.
-    }).then(function (geo) {
-      return { lat: geo.lat, lng: geo.lng, cep: cep, endereco: endereco, origem: origem };
-    // Fecha o then.
-    });
-  // Fecha resolverPorEndereco.
+  // NOVO: descobre o ENDEREÇO do CEP (rua, bairro, cidade, UF) em até 3 fontes. Devolve com os nomes de campo do ViaCEP.
+  // Se a BrasilAPI mandou coordenadas, elas vêm junto (lat/lng), mas só serão usadas depois de conferidas.
+  async function consultarEnderecoDoCep(cep) {
+    // 1ª fonte: BrasilAPI.
+    try {
+      // Pergunta o CEP.
+      var b = await consultarBrasilApi(cep);
+      // Coordenadas que a BrasilAPI achou (podem não existir, ou estar na cidade errada).
+      var c = b.location && b.location.coordinates;
+      // Devolve com os nomes de campo padronizados.
+      return { logradouro: b.street, bairro: b.neighborhood, localidade: b.city, uf: b.state,
+        lat: c ? parseFloat(c.latitude) : NaN, lng: c ? parseFloat(c.longitude) : NaN };
+    } catch (e1) { /* tenta a próxima fonte */ }
+    // 2ª fonte: ViaCEP.
+    try { return await consultarViaCep(cep); } catch (e2) { /* tenta a próxima fonte */ }
+    // 3ª fonte: OpenCEP (se também falhar, o erro dela é o que a tela mostra).
+    return consultarOpenCep(cep);
+  // Fecha consultarEnderecoDoCep.
+  }
+
+  // NOVO: acha a posição no mapa a partir do endereço do CEP, SEMPRE dentro da cidade do CEP.
+  async function posicaoDoEndereco(d) {
+    // Cidade do CEP: é ela que decide se um resultado do mapa é aceito.
+    var cidade = d.localidade;
+    // 1) Rua do CEP + cidade (busca estruturada: o mapa só procura a rua nessa cidade).
+    if (d.logradouro) {
+      try { return { pos: await geocodificarNaCidade({ street: d.logradouro, city: cidade }, cidade), origem: 'rua do CEP' }; } catch (e) { /* segue */ }
+    }
+    // 2) Rua não achada no mapa: usa o bairro do CEP + cidade.
+    if (d.bairro) {
+      try { return { pos: await geocodificarNaCidade({ q: [d.bairro, cidade, d.uf, 'Brasil'].filter(Boolean).join(', ') }, cidade), origem: 'bairro do CEP' }; } catch (e) { /* segue */ }
+    }
+    // 3) Coordenadas da BrasilAPI, mas só se a posição estiver mesmo na cidade do CEP (false = está em outra cidade: descarta).
+    if (isFinite(d.lat) && isFinite(d.lng) && (await posicaoEstaNaCidade(d.lat, d.lng, cidade)) !== false) {
+      return { pos: { lat: d.lat, lng: d.lng }, origem: 'coordenadas da BrasilAPI' };
+    }
+    // 4) CEP "geral" da cidade (sem rua e sem bairro): o centro da cidade é a posição correta.
+    if (!d.logradouro && !d.bairro && cidade) {
+      return { pos: await geocodificarNaCidade({ q: [cidade, d.uf, 'Brasil'].filter(Boolean).join(', ') }, cidade), origem: 'centro da cidade do CEP' };
+    }
+    // Nada confiável: melhor avisar do que colocar no lugar errado.
+    throw new Error('Endereço não localizado no mapa');
+  // Fecha posicaoDoEndereco.
   }
 
   // CEP -> { lat, lng, endereco, cep, origem }
-  // Esta é a função principal da busca. Estratégia em três tentativas:
-  //   1) BrasilAPI (endereço + coordenadas);
-  //   2) ViaCEP (endereço) + Nominatim (coordenadas);
-  //   3) NOVO: OpenCEP (endereço) + Nominatim (coordenadas).
-  function localizarPorCep(cep) {
-    // TENTATIVA 1: pergunta para a BrasilAPI.
-    return consultarBrasilApi(cep).then(function (dados) {
-      // Monta o texto do endereço juntando rua, bairro e cidade/UF.
-      // O filter(Boolean) descarta campos que vierem vazios.
-      var endereco = [dados.street, dados.neighborhood, dados.city + ' - ' + dados.state]
-        .filter(Boolean).join(', ');
-      // Pega o bloco de coordenadas, se a BrasilAPI tiver mandado.
-      var coords = dados.location && dados.location.coordinates;
-      // Converte a latitude para número. Se não veio, vira NaN (valor inválido).
-      var lat = coords ? parseFloat(coords.latitude) : NaN;
-      // Faz a mesma coisa com a longitude.
-      var lng = coords ? parseFloat(coords.longitude) : NaN;
-
-      // Caminho feliz: endereço e coordenadas válidas, então já podemos responder.
-      if (isFinite(lat) && isFinite(lng)) {
-        // Devolve o resultado pronto, avisando que a fonte foi a BrasilAPI.
-        return { lat: lat, lng: lng, cep: cep, endereco: endereco, origem: 'BrasilAPI' };
-      // Fecha o bloco do if.
-      }
-
-      // Se a BrasilAPI não mandou coordenadas, reaproveita o mesmo caminho das outras fontes:
-      // traduz o endereço em coordenadas pelo OpenStreetMap (os campos da BrasilAPI são convertidos para os nomes do ViaCEP).
-      return resolverPorEndereco({
-        logradouro: dados.street, bairro: dados.neighborhood, localidade: dados.city, uf: dados.state
-      }, cep, 'OpenStreetMap');
-    // O catch abaixo só roda se a TENTATIVA 1 falhar por qualquer motivo:
-    // CEP inexistente, internet fora, serviço fora do ar, etc.
-    }).catch(function () {
-      // TENTATIVA 2: pergunta o endereço para o ViaCEP.
-      return consultarViaCep(cep).then(function (dados) {
-        // Traduz o endereço em coordenadas pelo Nominatim.
-        return resolverPorEndereco(dados, cep, 'ViaCEP + OpenStreetMap');
-      // Fecha o then da tentativa 2.
-      });
-    // Se a tentativa 2 também falhar, vem a terceira.
-    }).catch(function () {
-      // TENTATIVA 3: pergunta o endereço para o OpenCEP.
-      return consultarOpenCep(cep).then(function (dados) {
-        // Traduz o endereço em coordenadas pelo Nominatim.
-        return resolverPorEndereco(dados, cep, 'OpenCEP + OpenStreetMap');
-      // Fecha o then da tentativa 3.
-      });
-    // Fecha o catch e o bloco das tentativas.
-    });
+  // MUDANÇA: antes pegava a coordenada pronta da BrasilAPI (achada só pelo NOME da rua, sem conferir a cidade).
+  // Agora: 1) descobre o endereço do CEP; 2) acha a posição DENTRO da cidade desse CEP.
+  // É usada tanto na busca do visitante quanto para posicionar os pontos novos da planilha.
+  async function localizarPorCep(cep) {
+    // Endereço do CEP (3 fontes de reserva).
+    var d = await consultarEnderecoDoCep(cep);
+    // Texto do endereço que aparece para a pessoa: rua, bairro e cidade/UF (filter(Boolean) descarta vazios).
+    var endereco = [d.logradouro, d.bairro, d.localidade + ' - ' + d.uf].filter(Boolean).join(', ');
+    // Posição confiável dentro da cidade do CEP.
+    var achou = await posicaoDoEndereco(d);
+    // Resultado no formato padrão da busca.
+    return { lat: achou.pos.lat, lng: achou.pos.lng, cep: cep, endereco: endereco, origem: achou.origem };
   // Fecha a função localizarPorCep.
   }
 
@@ -1697,37 +1754,36 @@
   // Fecha posicaoValida.
   }
 
-  // Descobre a latitude/longitude de UM ponto novo, sem ninguém digitar números:
-  //   1) pelo CEP (BrasilAPI, que costuma devolver as coordenadas);
-  //   2) pelo endereço escrito (OpenStreetMap).
+  // Descobre a latitude/longitude de UM ponto novo, sem ninguém digitar números.
+  // MUDANÇA: o CEP manda e a posição precisa estar na CIDADE do CEP (mesmo caminho da busca do visitante).
+  // Só se o CEP falhar, tenta o endereço escrito na planilha, também exigindo a cidade da planilha.
   async function descobrirCoordenadas(ponto) {
     // Só números do CEP.
     var cep = soDigitos(ponto.cep);
-    // Passo 1: consulta pelo CEP, se ele tiver 8 números.
+    // Passo 1: pelo CEP, se ele tiver 8 números.
     if (cep.length === 8) {
       try {
-        // Pergunta à BrasilAPI.
-        var dados = await consultarBrasilApi(cep);
-        // Pega as coordenadas, se vieram.
-        var c = dados.location && dados.location.coordinates;
-        // Converte para número.
-        var lat = c ? parseFloat(c.latitude) : NaN;
-        var lng = c ? parseFloat(c.longitude) : NaN;
-        // Se estiverem dentro do estado, está resolvido.
-        if (posicaoValida(lat, lng)) return { lat: lat, lng: lng };
-      } catch (e) { /* CEP sem coordenadas ou serviço fora: tenta o passo 2 */ }
+        // Posição do CEP, já conferida na cidade certa.
+        var porCep = await localizarPorCep(cep);
+        // Dentro do estado de São Paulo: está resolvido (e anota no console como foi achado, para facilitar conferência).
+        if (posicaoValida(porCep.lat, porCep.lng)) {
+          if (window.console) console.info('EcoPatas: "' + ponto.nome + '" posicionado pelo CEP (' + porCep.origem + ').');
+          return { lat: porCep.lat, lng: porCep.lng };
+        }
+      } catch (e) { /* CEP não resolvido: tenta o endereço escrito abaixo */ }
     // Fecha o if do CEP.
     }
-    // Passo 2: pelo endereço escrito.
+    // Passo 2 (reserva): pelo endereço escrito, exigindo a cidade que está na planilha.
     try {
-      // Respeita o limite de 1 consulta por segundo do OpenStreetMap.
-      await esperar(1100);
       // Monta "rua, bairro, cidade, UF, Brasil" ignorando partes vazias.
-      var geo = await geocodificar([ponto.endereco, ponto.bairro, ponto.cidade, ponto.uf || 'SP', 'Brasil'].filter(Boolean).join(', '));
+      var geo = await geocodificarNaCidade({ q: [ponto.endereco, ponto.bairro, ponto.cidade, ponto.uf || 'SP', 'Brasil'].filter(Boolean).join(', ') }, ponto.cidade);
       // Aceita se estiver dentro do estado.
-      if (posicaoValida(geo.lat, geo.lng)) return { lat: geo.lat, lng: geo.lng };
+      if (posicaoValida(geo.lat, geo.lng)) {
+        if (window.console) console.info('EcoPatas: "' + ponto.nome + '" posicionado pelo endereço escrito.');
+        return { lat: geo.lat, lng: geo.lng };
+      }
     } catch (e) { /* endereço não encontrado: devolve null abaixo */ }
-    // Não deu certo: devolve null (o ponto ficará de fora até alguém corrigir o endereço/CEP).
+    // Não deu certo: devolve null (o ponto ficará de fora até alguém corrigir o CEP/endereço).
     return null;
   // Fecha descobrirCoordenadas.
   }

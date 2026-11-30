@@ -792,9 +792,6 @@ code {
 .footer-brand img {
   height: 46px;
   width: auto;
-  background: var(--branco);
-  padding: .5rem .75rem;
-  border-radius: var(--raio-p);
 }
 .footer-brand p { margin: 1rem 0 0; font-size: .92rem; max-width: 42ch; }
 .footer-nav h3 {
