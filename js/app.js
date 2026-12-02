@@ -55,8 +55,13 @@
     // Google: alternativa para geocodificação.
     apiGoogleGeocoding: 'https://maps.googleapis.com/maps/api/geocode/json',
 
-    // NOVO: false = vale a lat/lng de js/coordenadas.js (sua edição manda). true = o site troca pela coordenada do CEP do ponto.
+    // ATENÇÃO: deixe false. Este é o modo ANTIGO (usa a coordenada pronta da BrasilAPI, sem conferir a cidade). Use posicionarPelaCep (abaixo).
     refinarPorCep: false,
+
+    // NOVO: true = TODOS os pontos (inclusive os antigos, de js/coordenadas.js) são posicionados pelo CEP, do mesmo jeito que os pontos novos
+    // da planilha, sempre dentro da cidade do CEP. Enquanto o CEP não é resolvido, vale a posição de js/coordenadas.js (só como reserva).
+    // false = comportamento antigo: a posição de js/coordenadas.js manda.
+    posicionarPelaCep: true,
 
     modoDemonstracao: true
   // Fecha o objeto PADRAO.
@@ -86,6 +91,11 @@
   var TENTAR_DE_NOVO_MS = 24 * 60 * 60 * 1000;
   // Caixa (retângulo) do estado de São Paulo: posições fora dela são descartadas por parecerem erradas.
   var CAIXA_SP = { latMin: -25.4, latMax: -19.7, lngMin: -53.2, lngMax: -44.1 };
+  // NOVO: de quantos em quantos pontos posicionados a tela é atualizada durante o trabalho em segundo plano (evita redesenhar o mapa toda hora).
+  var ATUALIZAR_TELA_A_CADA = 25;
+  // NOVO: js/coordenadas.js já foi gerado a partir dos CEPs? (o comando ecopatasExportarCoordenadas() escreve esta marca no arquivo).
+  // Se sim, as posições dele são confiáveis e o site NÃO precisa consultar os CEPs desses pontos de novo.
+  var COORDENADAS_SAO_DO_CEP = window.ECOPATAS_COORDENADAS_ORIGEM === 'cep';
 
   // Lê algo guardado no navegador (devolve "padrao" se não existir ou se o navegador bloquear).
   function lerStorage(chave, padrao) {
@@ -99,8 +109,8 @@
   // Fecha gravarStorage.
   }
 
-  // SEMENTE: posições já conferidas à mão em js/coordenadas.js, indexadas por CEP + endereço.
-  // Assim, os pontos antigos aparecem no lugar certo na hora, mesmo vindos da planilha (que não tem latitude/longitude).
+  // SEMENTE: posições de js/coordenadas.js, indexadas por CEP + endereço.
+  // MUDANÇA: agora é só a RESERVA: os pontos antigos aparecem logo com ela, e depois são movidos para a posição achada pelo CEP.
   var SEMENTE = (function () {
     // Tabela vazia para preencher.
     var tabela = {};
@@ -119,8 +129,9 @@
   // Fecha e executa a função da semente.
   })();
 
-  // Completa a latitude/longitude dos pontos da planilha usando o que já se sabe (sem internet):
-  //   1) posição digitada na planilha  2) semente de coordenadas.js  3) posição descoberta antes e guardada no navegador.
+  // Completa a latitude/longitude dos pontos usando o que já se sabe (sem internet). Ordem de prioridade:
+  //   1) posição digitada na planilha  2) posição achada pelo CEP e guardada no navegador  3) reserva de js/coordenadas.js.
+  // (Com posicionarPelaCep: false, as posições 2 e 3 trocam de lugar: coordenadas.js manda.)
   function aplicarCoordenadasLocais(lista) {
     // Lê as posições que o site já descobriu em visitas anteriores.
     var cache = lerStorage(CHAVE_CACHE_COORDS, {});
@@ -132,8 +143,10 @@
       if (!PLANILHA) return p;
       // Chave deste ponto = CEP + endereço.
       var chave = PLANILHA.chaveDoPonto(p);
-      // Procura na semente; se não houver, no que foi descoberto antes.
-      var achada = SEMENTE[chave] || (cache[chave] && cache[chave].lat != null ? cache[chave] : null);
+      // Posição já achada pelo CEP em visitas anteriores (null se ainda não houver).
+      var pelaCep = cache[chave] && cache[chave].lat != null ? cache[chave] : null;
+      // MUDANÇA: o CEP vem primeiro e a reserva de coordenadas.js só entra se o CEP ainda não foi resolvido (ou se posicionarPelaCep estiver desligado).
+      var achada = CFG.posicionarPelaCep ? (pelaCep || SEMENTE[chave]) : (SEMENTE[chave] || pelaCep);
       // Se achou, devolve o ponto com a posição; se não, devolve como estava.
       return achada ? Object.assign({}, p, { lat: achada.lat, lng: achada.lng }) : p;
     // Fecha o map.
@@ -158,8 +171,8 @@
       }
     // Fecha o if da planilha.
     }
-    // Plano B: os pontos escritos em js/pontos.js.
-    return window.ECOPATAS_PONTOS;
+    // Plano B: os pontos escritos em js/pontos.js (já com as posições que o CEP achou em visitas anteriores, se houver).
+    return Array.isArray(window.ECOPATAS_PONTOS) ? aplicarCoordenadasLocais(window.ECOPATAS_PONTOS) : window.ECOPATAS_PONTOS;
   // Fecha listaInicial.
   }
 
@@ -172,10 +185,10 @@
       var coord = COORDENADAS[ponto.id] || {};
       // Copia o ponto (para não mexer no original), acrescenta lat/lng e troca só o campo "materiais".
       return Object.assign({}, ponto, {
-        // NOVO: latitude vinda de coordenadas.js (se não houver, aceita a que ainda estiver escrita no próprio ponto).
-        lat: coord.lat != null ? coord.lat : ponto.lat,
-        // NOVO: longitude, com a mesma regra da latitude.
-        lng: coord.lng != null ? coord.lng : ponto.lng,
+        // MUDANÇA: a latitude que já veio no próprio ponto (digitada na planilha ou achada pelo CEP) manda; só sem ela vale a de coordenadas.js.
+        lat: typeof ponto.lat === 'number' && isFinite(ponto.lat) ? ponto.lat : coord.lat,
+        // MUDANÇA: longitude, com a mesma regra da latitude.
+        lng: typeof ponto.lng === 'number' && isFinite(ponto.lng) ? ponto.lng : coord.lng,
         // filter mantém apenas os ids que aparecem em IDS_VALIDOS (indexOf diferente de -1).
         materiais: (ponto.materiais || []).filter(function (id) { return IDS_VALIDOS.indexOf(id) !== -1; })
       // Fecha o objeto com o campo novo.
@@ -1715,15 +1728,45 @@
     else setTimeout(iniciar, 1500);
   }
 
-  // NOVO (opcional): no console do navegador, digite ecopatasExportarCoordenadas() para copiar as coordenadas
-  // exatas já resolvidas e colar em js/coordenadas.js, deixando-as fixas (sem depender de consulta nenhuma).
+  // NOVO (recomendado, uma única vez): no console do navegador (F12), digite ecopatasExportarCoordenadas().
+  // Ele escreve o conteúdo COMPLETO de um js/coordenadas.js novo, com a posição de cada ponto achada pelo CEP.
+  // Colando esse conteúdo no arquivo, o site deixa de consultar os CEPs dos pontos antigos: abre mais leve e rápido para todos.
   window.ecopatasExportarCoordenadas = function () {
-    var linhas = PONTOS.filter(function (p) { return p.refinado; }).map(function (p) {
-      // MUDANÇA: formato igual ao de js/coordenadas.js, é só colar lá (substitui a linha do mesmo id).
-      return "  '" + p.id + "': { lat: " + p.lat + ', lng: ' + p.lng + ' },';
-    });
-    console.log(linhas.join(',\n'));
-    return linhas.length + ' pontos com coordenada exata pelo CEP';
+    // Sem o leitor da planilha não há chave por CEP: não dá para exportar.
+    if (!PLANILHA) return 'js/planilha.js não carregou.';
+    // Posições achadas pelo CEP neste navegador.
+    var cache = lerStorage(CHAVE_CACHE_COORDS, {});
+    // Pontos escritos em js/pontos.js (são os "pontos antigos", que ficam em coordenadas.js).
+    var pontos = Array.isArray(window.ECOPATAS_PONTOS) ? window.ECOPATAS_PONTOS : [];
+    // Nomes dos pontos que ainda não têm posição pelo CEP.
+    var faltam = [];
+    // Uma linha por ponto, no mesmo formato de js/coordenadas.js.
+    var linhas = pontos.map(function (ponto) {
+      // Posição achada pelo CEP (se houver).
+      var c = cache[PLANILHA.chaveDoPonto(ponto)];
+      var pos = c && c.lat != null ? c : null;
+      // Sem posição pelo CEP: anota o nome e mantém a posição antiga, para não perder o ponto.
+      if (!pos) { faltam.push(ponto.nome); pos = COORDENADAS[ponto.id]; }
+      // Sem nenhuma posição: pula o ponto.
+      if (!pos) return null;
+      // Linha pronta: id, latitude, longitude e o nome como lembrete.
+      return "  '" + ponto.id + "': { lat: " + Number(pos.lat).toFixed(6) + ', lng: ' + Number(pos.lng).toFixed(6) + ' }, // ' + ponto.nome;
+    // Descarta os pontos sem posição.
+    }).filter(Boolean);
+    // Arquivo completo. A marca ORIGEM = 'cep' diz ao site que estas posições já vieram dos CEPs (só vale se nenhum ponto ficou faltando).
+    var texto = "/* EcoPatas - COORDENADAS DOS PONTOS (geradas a partir dos CEPs por ecopatasExportarCoordenadas()).\n" +
+      "   Chave = id do ponto em js/pontos.js. Para refazer: abra o site, espere terminar e rode o comando de novo. */\n\n" +
+      "// Marca: 'cep' = posições vindas dos CEPs (o site não precisa consultá-los de novo). 'manual' = ainda há pontos sem CEP resolvido.\n" +
+      "window.ECOPATAS_COORDENADAS_ORIGEM = '" + (faltam.length ? 'manual' : 'cep') + "';\n\n" +
+      "window.ECOPATAS_COORDENADAS = {\n" + linhas.join('\n') + '\n};\n';
+    // Mostra no console e tenta copiar para a área de transferência (se o navegador permitir).
+    console.log(texto);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).catch(function () { /* sem permissão: copie do console */ });
+    // Mensagem final: diz se já dá para usar ou se é melhor esperar.
+    return faltam.length
+      ? 'Ainda faltam ' + faltam.length + ' pontos pelo CEP (' + faltam.slice(0, 5).join(', ') + (faltam.length > 5 ? '...' : '') + '). Espere o site terminar e rode de novo.'
+      : 'Pronto: ' + linhas.length + ' pontos pelo CEP. O texto foi copiado (ou copie do console) e cole em js/coordenadas.js, substituindo tudo.';
+  // Fecha ecopatasExportarCoordenadas.
   };
 
   /* ========================================================================
@@ -1738,6 +1781,10 @@
   var planilhaOcupada = false;
   // Hora da última consulta (evita consultar de novo em menos de 30 segundos).
   var ultimaConsultaPlanilha = 0;
+  // NOVO: a lista de pontos "crua" mais recente (da planilha ou de js/pontos.js). A tela sempre é refeita a partir dela.
+  var listaAtual = null;
+  // NOVO: trava própria do trabalho de posicionar pelo CEP (ele pode levar alguns minutos e não deve bloquear a leitura da planilha).
+  var posicionando = false;
 
   // Pausa (em milissegundos). O Nominatim pede no máximo 1 consulta por segundo.
   function esperar(ms) {
@@ -1788,14 +1835,16 @@
   // Fecha descobrirCoordenadas.
   }
 
-  // Procura a posição de todos os pontos da planilha que ainda não têm. Devolve true se descobriu alguma.
-  async function completarCoordenadas(lista) {
+  // Procura, pelo CEP, a posição dos pontos que ainda não foram posicionados por ele. Devolve true se descobriu alguma.
+  // MUDANÇA: agora inclui os pontos antigos (que tinham reserva em coordenadas.js), não só os novos.
+  // "aoAvancar" (opcional) é chamada a cada ATUALIZAR_TELA_A_CADA pontos feitos, para a tela ir melhorando aos poucos.
+  async function completarCoordenadas(lista, aoAvancar) {
     // Posições já descobertas antes.
     var cache = lerStorage(CHAVE_CACHE_COORDS, {});
-    // Hora atual e marcador de "algo mudou".
-    var agora = Date.now();
+    // Marcador de "algo mudou" e contador de pontos feitos nesta rodada.
     var mudou = false;
-    // Percorre os pontos um a um (em fila, para não sobrecarregar o serviço).
+    var feitos = 0;
+    // Percorre os pontos um a um (em fila, para não sobrecarregar os serviços de CEP e de mapa).
     for (var i = 0; i < lista.length; i++) {
       // Ponto da vez.
       var p = lista[i];
@@ -1805,17 +1854,36 @@
       var chave = PLANILHA.chaveDoPonto(p);
       // O que o navegador já sabe deste endereço.
       var guardado = cache[chave];
-      // Já descoberto (ou vindo da semente)? Pula.
-      if (SEMENTE[chave] || (guardado && guardado.lat != null)) continue;
+      // Já posicionado pelo CEP? Pula.
+      if (guardado && guardado.lat != null) continue;
+      // Tem posição em coordenadas.js que já é confiável (gerada pelo CEP) ou o modo antigo está ligado? Pula.
+      if (SEMENTE[chave] && (COORDENADAS_SAO_DO_CEP || !CFG.posicionarPelaCep)) continue;
       // Falhou há menos de 24 horas? Não insiste agora.
-      if (guardado && agora - guardado.t < TENTAR_DE_NOVO_MS) continue;
-      // Descobre a posição.
+      if (guardado && Date.now() - guardado.t < TENTAR_DE_NOVO_MS) continue;
+      // Descobre a posição pelo CEP.
       var achou = await descobrirCoordenadas(p);
       // Guarda o resultado (ou a falha, com a hora) para não repetir a consulta.
-      cache[chave] = achou ? { lat: achou.lat, lng: achou.lng, t: agora } : { t: agora };
-      // Se achou, marca que há novidade; se não, avisa no console qual ponto precisa de atenção.
-      if (achou) mudou = true;
-      else if (window.console) console.warn('EcoPatas: não achei a posição de "' + p.nome + '". Confira o CEP e o endereço na planilha (ou preencha Latitude/Longitude).');
+      cache[chave] = achou ? { lat: achou.lat, lng: achou.lng, t: Date.now() } : { t: Date.now() };
+      // Não achou: avisa no console qual ponto precisa de atenção (ele continua com a reserva, se tiver).
+      if (!achou) {
+        if (window.console) console.warn('EcoPatas: não achei a posição de "' + p.nome + '" pelo CEP. Confira o CEP e o endereço na planilha (ou preencha Latitude/Longitude).');
+        continue;
+      }
+      // Achou: marca a novidade e conta mais um ponto feito.
+      mudou = true;
+      feitos++;
+      // Se o ponto tinha posição antiga e ela mudou bastante (mais de 2 km), avisa no console para conferência.
+      var antiga = SEMENTE[chave];
+      if (antiga && window.console) {
+        var km = distanciaKm(antiga.lat, antiga.lng, achou.lat, achou.lng);
+        if (km > 2) console.info('EcoPatas: "' + p.nome + '" mudou ' + km.toFixed(1) + ' km em relação à posição antiga. Confira se o CEP está certo.');
+      }
+      // A cada lote, guarda no navegador e atualiza a tela com o que já foi achado.
+      if (feitos % ATUALIZAR_TELA_A_CADA === 0) {
+        gravarStorage(CHAVE_CACHE_COORDS, cache);
+        if (window.console) console.info('EcoPatas: ' + feitos + ' pontos posicionados pelo CEP até agora...');
+        if (aoAvancar) aoAvancar();
+      }
     // Fecha o for.
     }
     // Guarda tudo no navegador.
@@ -1838,6 +1906,28 @@
   // Fecha trocarPontos.
   }
 
+  // NOVO: posiciona pelo CEP, em segundo plano, os pontos de uma lista (da planilha ou de js/pontos.js) e vai atualizando a tela.
+  async function posicionarPeloCep(lista) {
+    // Sem leitor ou já em andamento: não faz nada (a próxima rodada retoma de onde parou, pois o navegador guarda o que já foi feito).
+    if (!PLANILHA || posicionando) return;
+    // Liga a trava.
+    posicionando = true;
+    try {
+      // Como atualizar a tela: sempre com a lista mais recente (a planilha pode ter mudado durante o trabalho).
+      var avancar = function () { if (listaAtual) trocarPontos(listaAtual); };
+      // Posiciona e, se algo mudou, atualiza a tela uma última vez.
+      if (await completarCoordenadas(lista, avancar)) avancar();
+    } catch (erro) {
+      // Falha inesperada: avisa no console e segue (os pontos continuam com a reserva).
+      if (window.console) console.warn('EcoPatas: o posicionamento pelo CEP parou.', erro);
+    } finally {
+      // Desliga a trava, aconteça o que acontecer.
+      posicionando = false;
+    // Fecha o try/catch/finally.
+    }
+  // Fecha posicionarPeloCep.
+  }
+
   // Uma rodada completa: baixa a planilha, mostra os pontos e completa as posições que faltam.
   async function atualizarPelaPlanilha() {
     // Sem leitor, sem link, ou já ocupado: não faz nada.
@@ -1851,6 +1941,8 @@
       var lista = PLANILHA.converter(texto, MATERIAIS);
       // Resposta que não parece a planilha de pontos (ex.: página de erro): mantém os pontos atuais.
       if (!lista.length) throw new Error('A planilha veio vazia ou fora do formato esperado');
+      // NOVO: esta passa a ser a lista mais recente.
+      listaAtual = lista;
       // Só refaz a tela se o conteúdo mudou desde a última vez.
       if (texto !== ultimoTextoPlanilha) {
         // Lembra o texto novo e guarda no navegador (a próxima abertura do site já nasce atualizada).
@@ -1860,8 +1952,8 @@
         trocarPontos(lista);
       // Fecha o if do texto mudado.
       }
-      // Em segundo plano, descobre a posição dos endereços novos; se achar, atualiza a tela de novo.
-      if (await completarCoordenadas(lista)) trocarPontos(lista);
+      // MUDANÇA: em segundo plano (sem esperar), posiciona pelo CEP todos os pontos ainda sem posição pelo CEP e atualiza a tela aos poucos.
+      posicionarPeloCep(lista);
     } catch (erro) {
       // Falhou (sem internet, planilha fora do ar...): o site segue com os pontos que já tem.
       if (window.console) console.warn('EcoPatas: não consegui atualizar pela planilha agora; mantendo os pontos atuais.', erro);
@@ -1875,8 +1967,15 @@
 
   // Liga a atualização automática: ao abrir o site, a cada X minutos e quando a pessoa volta para a aba.
   function agendarAtualizacaoPlanilha() {
-    // Sem link configurado, não há o que agendar (o site usa js/pontos.js).
-    if (!PLANILHA || !CFG.planilhaUrl) return;
+    // Sem o leitor, não há o que fazer.
+    if (!PLANILHA) return;
+    // NOVO: sem link da planilha, o site usa js/pontos.js; posiciona esses pontos pelo CEP em segundo plano (depois do carregamento).
+    if (!CFG.planilhaUrl) {
+      // Só se houver pontos em js/pontos.js.
+      if (Array.isArray(window.ECOPATAS_PONTOS)) setTimeout(function () { listaAtual = window.ECOPATAS_PONTOS; posicionarPeloCep(listaAtual); }, 1500);
+      // Nada mais a agendar sem planilha.
+      return;
+    }
     // Primeira consulta já na abertura (sem travar o resto da página).
     atualizarPelaPlanilha();
     // Intervalo em minutos (mínimo 1) convertido para milissegundos.

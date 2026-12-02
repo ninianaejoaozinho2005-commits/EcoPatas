@@ -65,10 +65,23 @@ o site descobre a posição pelo CEP/endereço e guarda o resultado no navegador
 - Ao abrir o site, `js/app.js` baixa o CSV (`js/planilha.js`), mostra os pontos e repete a conferência a cada
   `planilhaAtualizaMin` minutos (padrão 2) com a aba aberta. O Google leva alguns minutos para publicar uma edição.
 - A última planilha baixada fica guardada no navegador: nas visitas seguintes o site abre na hora e funciona mesmo sem internet.
-- Posição de cada ponto, nesta ordem: **(1)** Latitude/Longitude digitadas na planilha (opcional) → **(2)** posição já
-  conferida à mão em `js/coordenadas.js` (os 92 pontos antigos) → **(3)** posição descoberta antes e guardada no navegador →
-  **(4)** descoberta agora: CEP na BrasilAPI e, se faltar, endereço no OpenStreetMap.
+- Posição de cada ponto, nesta ordem: **(1)** Latitude/Longitude digitadas na planilha (opcional) → **(2)** posição achada
+  pelo **CEP** e guardada no navegador → **(3)** reserva de `js/coordenadas.js` (só aparece até o CEP ser resolvido).
+  **Todos os pontos, antigos e novos, seguem essa mesma regra** (`posicionarPelaCep: true` em `js/pontos.js`).
+  O CEP dá a rua/bairro/cidade e o site procura a rua no OpenStreetMap **somente dentro dessa cidade** (assim uma rua de
+  mesmo nome em outra cidade, como Guarulhos, é ignorada). Se não achar, tenta o endereço escrito na planilha, também
+  exigindo a cidade da planilha. Posição que cair em outra cidade é descartada.
 - Mudou o endereço/CEP de um ponto? A "chave" CEP + endereço muda, então o site busca a posição nova sozinho.
+- **Deixar o site mais leve (faça uma única vez):** na primeira visita, cada navegador posiciona os pontos antigos pelo CEP
+  em segundo plano (cerca de 2 minutos para ~90 pontos, uma consulta por segundo para respeitar o OpenStreetMap), e depois
+  guarda tudo. Para ninguém precisar refazer isso, gere um `js/coordenadas.js` novo a partir dos CEPs:
+  1. Abra o site, aperte **F12**, vá na aba **Console** e espere as mensagens *"pontos posicionados pelo CEP"* pararem (uns 2 a 3 minutos).
+  2. Digite `ecopatasExportarCoordenadas()` e dê Enter. Se aparecer *"Pronto: N pontos pelo CEP"*, o texto já foi copiado
+     (se não, copie do próprio console). Se aparecer *"Ainda faltam..."*, espere mais um pouco e rode de novo.
+  3. Abra `js/coordenadas.js`, apague tudo, cole o texto e salve. Ele traz a marca `ECOPATAS_COORDENADAS_ORIGEM = 'cep'`:
+     o site passa a confiar nessas posições e **não consulta mais os CEPs dos pontos antigos**.
+  Pontos novos da planilha continuam sendo posicionados sozinhos pelo CEP.
+- No console (F12) aparece *"X mudou N km em relação à posição antiga"* quando o CEP move um ponto mais de 2 km: vale conferir o CEP dele.
 - Se a planilha sair do ar, vier vazia ou com link errado, o site **mantém os pontos que já tinha**.
 - Sem `planilhaUrl` preenchido, o site continua usando os pontos de `js/pontos.js` e `js/coordenadas.js` (como antes).
   **Mantenha esses dois arquivos**: eles são o plano B e a fonte das posições conferidas dos pontos antigos.
@@ -145,6 +158,7 @@ Para incluir um material novo: acrescente um item nessa lista
 | `modoDemonstracao` | liga/desliga os avisos de dados de demonstração |
 | `planilhaUrl` | NOVO: link CSV da planilha publicada (vazio = usa os pontos deste arquivo) |
 | `planilhaAtualizaMin` | NOVO: de quantos em quantos minutos conferir se a planilha mudou |
+| `posicionarPelaCep` | NOVO: `true` = todos os pontos (antigos e novos) são posicionados pelo CEP; `false` = `coordenadas.js` manda |
 
 ---
 

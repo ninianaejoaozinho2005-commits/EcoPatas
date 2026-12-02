@@ -71,6 +71,11 @@ window.ECOPATAS_CONFIG = {
   /* De quantos em quantos minutos o site confere se a planilha mudou (com a aba aberta). */
   planilhaAtualizaMin: 2,
 
+  /* NOVO: true = TODOS os pontos (inclusive os antigos de js/coordenadas.js) sao posicionados pelo CEP,
+     do mesmo jeito que os pontos novos da planilha. coordenadas.js vira so reserva (aparece ate o CEP ser resolvido).
+     false = comportamento antigo (a posicao de coordenadas.js manda). */
+  posicionarPelaCep: true,
+
   /* Servicos publicos usados na busca por CEP (nao exigem chave de API) */
   /* CORRECAO: estes 3 enderecos tinham sumido e causavam o falso "erro de conexao" ao digitar o CEP. */
   apiBrasilApi: 'https://brasilapi.com.br/api/cep/v2/',      // 1a opcao: endereco + coordenadas
