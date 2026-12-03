@@ -1032,3 +1032,22 @@ code {
   color: #fff; /* texto branco */
   font-size: .92rem; /* um pouco maior */
 } /* fim de .materials li.chip-destaque */
+
+/* NOVO: aviso do limite de sacolas, acima de "O que este ponto recebe" no cartão do ponto ------------ */
+.aviso-sacolas {
+  display: flex;                          /* ícone e texto lado a lado */
+  align-items: center;                    /* alinha o ícone ao meio do texto */
+  gap: .6rem;                             /* espaço entre o ícone e o texto */
+  margin: 0 0 1.1rem;                     /* respiro embaixo, antes do título "O que este ponto recebe" */
+  padding: .7rem .9rem;                   /* espaço interno da caixa */
+  background: var(--laranja-claro);       /* fundo laranja bem clarinho (cor que o site já usa) */
+  border: 1px solid var(--laranja);       /* borda fina na cor da marca */
+  border-left-width: 5px;                 /* faixa mais grossa à esquerda, para chamar atenção */
+  border-radius: var(--raio-p);           /* cantos arredondados iguais aos do resto do site */
+  color: var(--laranja-escuro-2);         /* texto laranja escuro, fácil de ler sobre o fundo claro */
+  font-size: .95rem;                      /* tamanho do texto */
+  font-weight: 700;                       /* texto em negrito */
+  line-height: 1.35;                      /* altura da linha, para não ficar apertado no celular */
+}
+.aviso-sacolas svg { flex: 0 0 auto; color: var(--laranja); }  /* o ícone não encolhe e usa o laranja da marca */
+.aviso-sacolas strong { font-weight: 800; }                    /* "3 sacolas" fica ainda mais forte */

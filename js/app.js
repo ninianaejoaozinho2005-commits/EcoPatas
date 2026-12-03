@@ -790,7 +790,9 @@
     // Seta de rota, usada no botão "Abrir rota".
     rota: '<path d="M3 11l19-8-8 19-2-9-9-2z"/>',
     // Alvo/mira, usado no botão "Ver no mapa".
-    alvo: '<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'
+      alvo: '<circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    // NOVO: sacola, usada no aviso do limite de sacolas.
+    sacola: '<path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>'
   };
 
   // Monta a moldura do SVG em volta do ícone escolhido.
@@ -852,6 +854,8 @@
       // Fecha a lista de informações.
       '</ul>' +
       // Materiais aceitos: o título e as etiquetas só aparecem se houver alguma.
+            // NOVO: aviso fixo do limite de sacolas, logo acima de "O que este ponto recebe" (aparece em todo cartão).
+      '<p class="aviso-sacolas">' + iconeSvg(ICONES.sacola, 22) + '<span> O maximo permitido para doação dos pontos de coleta são <strong>3 sacolas.</strong></span></p>' +
       (chips ? '<h4>O que este ponto recebe</h4><ul class="chips-materiais">' + chips + '</ul>' : '') +
       // Começa a área dos botões de ação.
       '<div class="card-acoes">' +
@@ -1846,7 +1850,7 @@
     var feitos = 0;
     // Percorre os pontos um a um (em fila, para não sobrecarregar os serviços de CEP e de mapa).
     for (var i = 0; i < lista.length; i++) {
-      // Ponto da vez.
+      // Ponto da vez.tro
       var p = lista[i];
       // Já tem posição digitada na planilha? Nada a fazer.
       if (isFinite(p.lat) && isFinite(p.lng)) continue;
