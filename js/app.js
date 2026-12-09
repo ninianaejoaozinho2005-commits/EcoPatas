@@ -798,6 +798,31 @@
     return mapa;
   }
 
+  // NOVO: desenho do caminho mais rápido pelas ruas (a linha laranja do mapa). Guardado em memória por busca + ponto.
+  var GEOMETRIAS = {};
+  async function buscarCaminhoDaRua(usuario, ponto) {
+    var chave = chaveUsuarioRota(usuario) + '>' + ponto.id;
+    if (GEOMETRIAS[chave]) return GEOMETRIAS[chave];
+    var url = URL_OSRM + 'route/v1/driving/' +
+      Number(usuario.lng).toFixed(6) + ',' + Number(usuario.lat).toFixed(6) + ';' +
+      Number(ponto.lng).toFixed(6) + ',' + Number(ponto.lat).toFixed(6) +
+      '?overview=full&geometries=geojson&steps=false';
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 7000);
+    try {
+      var resp = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      var dados = await resp.json();
+      if (dados.code !== 'Ok' || !dados.routes || !dados.routes[0] || !dados.routes[0].geometry) throw new Error('resposta ' + dados.code);
+      // GeoJSON vem como [longitude, latitude]; o Google Maps quer {lat, lng}.
+      var caminho = dados.routes[0].geometry.coordinates.map(function (c) { return { lat: c[1], lng: c[0] }; });
+      GEOMETRIAS[chave] = caminho;
+      return caminho;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // Recebe de onde a pessoa está e qual filtro está ligado; devolve a lista de
   // pontos do mais perto ao mais longe, já cortada no limite configurado.
   function ordenarPorDistancia(usuario, materiaisAtivos) {
@@ -1196,6 +1221,7 @@
       estado.linhaRota.setMap(null);
       estado.linhaRota = null;
     }
+    estado.tokenLinha = (estado.tokenLinha || 0) + 1; // NOVO: ignora linha de uma busca anterior que ainda esteja carregando
 
     var maps = google.maps;
     var posUsuario = { lat: usuario.lat, lng: usuario.lng };
@@ -1283,14 +1309,28 @@
       })(conteudo, pos));
     });
 
-    /* Linha ligando a sua regiao ao ponto mais proximo. */
+    /* Linha ligando a sua regiao ao ponto mais proximo: segue as ruas (caminho mais rapido de carro). */
     if (lista.length) {
-      estado.linhaRota = new maps.Polyline({
-        path: [posUsuario, { lat: lista[0].lat, lng: lista[0].lng }],
-        strokeColor: '#E35F1E',
-        strokeWeight: 3,
-        strokeOpacity: 0.75,
-        map: mapa
+      var tokenDaLinha = estado.tokenLinha;
+      var posDestino = { lat: lista[0].lat, lng: lista[0].lng };
+      var desenharLinha = function (caminho) {
+        if (tokenDaLinha !== estado.tokenLinha) return; // outra busca ja comecou: descarta
+        if (estado.linhaRota) estado.linhaRota.setMap(null);
+        estado.linhaRota = new maps.Polyline({
+          path: caminho,
+          strokeColor: '#E35F1E',
+          strokeWeight: 4,
+          strokeOpacity: 0.85,
+          map: mapa
+        });
+      };
+      buscarCaminhoDaRua(usuario, lista[0]).then(function (caminho) {
+        // Liga as pontas ao marcador do usuario e ao marcador do ponto (a rota comeca na rua mais proxima de cada um).
+        desenharLinha([posUsuario].concat(caminho, [posDestino]));
+      }).catch(function (e) {
+        // Servico de rotas fora do ar: volta para a linha reta, como antes.
+        if (window.console) console.warn('EcoPatas: nao consegui desenhar o caminho pelas ruas, usando linha reta ->', e && e.message ? e.message : e);
+        desenharLinha([posUsuario, posDestino]);
       });
     }
 
@@ -1973,7 +2013,7 @@
   function trocarPontos(lista) {
     // Recalcula a lista válida, já com as posições conhecidas.
     PONTOS = prepararPontos(aplicarCoordenadasLocais(lista));
-    ROTAS = {}; // NOVO: pontos mudaram, as rotas guardadas deixam de valer
+    ROTAS = {}; GEOMETRIAS = {}; // NOVO: pontos mudaram, as rotas guardadas deixam de valer
     // Redesenha os botões de filtro (as contagens mudam).
     renderFiltros();
     // Atualiza os números da seção "Impacto".
