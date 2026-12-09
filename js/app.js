@@ -86,7 +86,7 @@
   var CHAVE_CACHE_PLANILHA = 'ecopatas_planilha_csv_v1';
   // Nome com que as posições descobertas (endereço -> latitude/longitude) ficam guardadas no navegador.
   // MUDANÇA: v2 -> v3 para o navegador esquecer posições erradas guardadas antes (ex.: ponto da Penha parando em Guarulhos).
-  var CHAVE_CACHE_COORDS = 'ecopatas_coords_pontos_v3';
+  var CHAVE_CACHE_COORDS = 'ecopatas_coords_pontos_v4'; // CORRECAO: v3 -> v4 descarta o cache antigo de todos os visitantes
   // Se a busca da posição de um endereço falhar, só tenta de novo depois de 24 horas (evita insistir à toa).
   var TENTAR_DE_NOVO_MS = 24 * 60 * 60 * 1000;
   // Caixa (retângulo) do estado de São Paulo: posições fora dela são descartadas por parecerem erradas.
@@ -146,7 +146,7 @@
       // Posição já achada pelo CEP em visitas anteriores (null se ainda não houver).
       var pelaCep = cache[chave] && cache[chave].lat != null ? cache[chave] : null;
       // MUDANÇA: o CEP vem primeiro e a reserva de coordenadas.js só entra se o CEP ainda não foi resolvido (ou se posicionarPelaCep estiver desligado).
-      var achada = CFG.posicionarPelaCep ? (pelaCep || SEMENTE[chave]) : (SEMENTE[chave] || pelaCep);
+      var achada = CFG.posicionarPelaCep ? ((COORDENADAS_SAO_DO_CEP && SEMENTE[chave]) ? SEMENTE[chave] : (pelaCep || SEMENTE[chave])) : (SEMENTE[chave] || pelaCep); // CORRECAO: se coordenadas.js foi gerado pelos CEPs (marca 'cep'), ele manda e vence o cache velho do navegador
       // Se achou, devolve o ponto com a posição; se não, devolve como estava.
       return achada ? Object.assign({}, p, { lat: achada.lat, lng: achada.lng }) : p;
     // Fecha o map.

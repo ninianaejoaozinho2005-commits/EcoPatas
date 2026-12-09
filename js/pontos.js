@@ -55,7 +55,7 @@ window.ECOPATAS_CONFIG = {
   raioKm: 60,
 
   /* Quantos pontos exibir no mapa e na lista (do mais proximo ao mais distante) */
-  limitePontos: 14,
+  limitePontos: 20,
 
   /* Raio (em metros) da area de incerteza desenhada em volta do CEP.
      O CEP nao aponta uma casa, e sim uma faixa de ruas. */
