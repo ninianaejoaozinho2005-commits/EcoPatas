@@ -1,136 +1,100 @@
-/* ==========================================================================
-   EcoPatas - COORDENADAS DOS PONTOS DE COLETA (so latitude e longitude)
+/* EcoPatas - COORDENADAS DOS PONTOS (geradas a partir dos CEPs por ecopatasExportarCoordenadas()).
+   Chave = id do ponto em js/pontos.js. Para refazer: abra o site, espere terminar e rode o comando de novo. */
 
-   COMO EDITAR UMA POSICAO
-   -----------------------
-   Cada linha abaixo e um ponto de js/pontos.js, ligado a ele pelo "id".
-   Para mover um ponto, troque apenas os dois numeros da linha dele:
+// Marca: 'cep' = posições vindas dos CEPs (o site não precisa consultá-los de novo). 'manual' = ainda há pontos sem CEP resolvido.
+window.ECOPATAS_COORDENADAS_ORIGEM = 'cep';
 
-     'id-do-ponto': { lat: -23.5505, lng: -46.6333 }, // nome (so um lembrete)
-
-   - lat = latitude  (no Brasil e negativa)
-   - lng = longitude (no Brasil e negativa)
-   - Para copiar do Google Maps: botao direito no local > clique nos numeros.
-   - Ponto novo? Cadastre os dados em pontos.js e acrescente UMA linha aqui.
-   - Ponto sem linha aqui NAO aparece no site (o console avisa qual faltou).
-   - Mudou e nada se moveu? Aperte Ctrl+F5 (limpa o cache do navegador). Alem disso,
-     refinarPorCep em js/pontos.js precisa estar false, senao o CEP sobrescreve estes numeros.
-   - Dica: no console do navegador, ecopatasExportarCoordenadas() devolve
-     as posicoes exatas ja descobertas pelo CEP, prontas para colar aqui.
-   ========================================================================== */
-
-// Cria a tabela global lida pelo app.js: chave = id do ponto, valor = { lat, lng }.
 window.ECOPATAS_COORDENADAS = {
-
-  /* ===================== SÃO PAULO — CENTRO ===================== */
-  'sp-aclimacao-costelao-do-boni': { lat: -23.5761, lng: -46.6316 }, // Costelão do Boni
-  'sp-bela-vista-playeasy': { lat: -23.5522, lng: -46.6592 }, // Playeasy
-  'sp-consolacao-shopping-frei-caneca': { lat: -23.5535, lng: -46.6520 }, // Shopping Frei Caneca
-  'sp-liberdade-angry-cat-coffee-shop': { lat: -23.5590, lng: -46.6350 }, // Angry Cat Coffee Shop
-  'sp-higienopolis-kahu': { lat: -23.5420, lng: -46.6560 }, // Kahu - O Lar do seu Pet
-  'sp-se-instituto-edison': { lat: -23.5517, lng: -46.6329 }, // Instituto Edison
-
-  /* ===================== SÃO PAULO — ZONA SUL ===================== */
-  'sp-cambuci-pet-vet-cia': { lat: -23.5680, lng: -46.6180 }, // Pet Vet & Cia Animal Center
-  'sp-campo-limpo-shopping': { lat: -23.6460, lng: -46.7580 }, // Shopping Campo Limpo (praça de alimentação)
-  'sp-chacara-santo-antonio-staypet': { lat: -23.6330, lng: -46.7090 }, // StayPet
-  'sp-indianopolis-vet-medicina-veterinaria-avancada': { lat: -23.6000, lng: -46.6600 }, // VET - Medicina Veterinária Avançada
-  'sp-jardim-da-saude-shopping-plaza-sul': { lat: -23.6170, lng: -46.6120 }, // Shopping Plaza Sul (praça de alimentação P2)
-  'sp-mirandopolis-clinica-rua-das-rosas': { lat: -23.6140, lng: -46.6420 }, // Clínica Veterinária Rua das Rosas
-  'sp-santo-amaro-clinica-vet-care-help': { lat: -23.6540, lng: -46.7090 }, // Clínica Vet Care Help
-  'sp-vila-mariana-hospedaria-de-caes': { lat: -23.5890, lng: -46.6350 }, // Hospedaria de Cães
-  'sp-vila-santa-catarina-centro-fenix': { lat: -23.6370, lng: -46.6470 }, // Centro de Promoção Social Fênix
-
-  /* ===================== SÃO PAULO — ZONA OESTE ===================== */
-  'sp-barra-funda-instituto-oswaldo-quirino': { lat: -23.5270, lng: -46.6650 }, // Instituto Educacional Oswaldo Quirino
-  'sp-pinheiros-restaurante-estela-passoni': { lat: -23.5670, lng: -46.6920 }, // Restaurante Estela Passoni
-  'sp-pinheiros-loja-novidario': { lat: -23.5670, lng: -46.6920 }, // Loja Novidário
-  'sp-pinheiros-crie-camisetas-online': { lat: -23.5670, lng: -46.6920 }, // Crie Camisetas Online
-  'sp-vila-madalena-casa-de-cultura-os-capoeira': { lat: -23.5530, lng: -46.6910 }, // Casa de Cultura Os Capoeira
-  'sp-vila-madalena-uniformeasy': { lat: -23.5530, lng: -46.6910 }, // UniformEasy
-
-  /* ===================== SÃO PAULO — ZONA NORTE ===================== */
-  'sp-caninde-shopping-d': { lat: -23.5170, lng: -46.6240 }, // Shopping D
-  'sp-casa-verde-disk-agua': { lat: -23.5100, lng: -46.6590 }, // Disk Água Casa Verde
-  'sp-imirim-patinhas-urbanas': { lat: -23.4930, lng: -46.6500 }, // Patinhas Urbanas
-  'sp-jardim-japao-mercadao-pet-vila-maria': { lat: -23.4960, lng: -46.5890 }, // Mercadão Pet Vila Maria
-  'sp-jardim-pirituba-cantareira-norte-shopping': { lat: -23.4780, lng: -46.7290 }, // Cantareira Norte Shopping
-  'sp-parada-inglesa-perpetuare-pet': { lat: -23.4800, lng: -46.6030 }, // Perpetuare Pet
-  'sp-santana-coisa-boa-comidinhas-da-dona-re': { lat: -23.5010, lng: -46.6270 }, // Coisa Boa! Comidinhas da Dona Rê
-  'sp-tremembe-studio-gi-santos': { lat: -23.4620, lng: -46.6060 }, // Studio Gi Santos
-  'sp-vila-maria-clinica-veterinaria-vila-maria': { lat: -23.5130, lng: -46.5870 }, // Clínica Veterinária Vila Maria
-
-  /* ===================== SÃO PAULO — ZONA LESTE ===================== */
-  'sp-agua-rasa-nicolau-imoveis': { lat: -23.56, lng: -46.57 }, // Nicolau Imóveis
-  'sp-belenzinho-centro-vet-olemkao': { lat: -23.543, lng: -46.595 }, // Centro Veterinário Olemkao
-  'sp-bras-just-denim': { lat: -23.544, lng: -46.617 }, // Just Denim
-  'sp-cangaiba-ecopatas-sede': { lat: -23.508, lng: -46.533 }, // Ecopatas - SEDE (Parque Sabesp Cangaíba)
-  'sp-cohab-i-grupo-escoteiro-minuano': { lat: -23.565, lng: -46.495 }, // 71 Grupo Escoteiro Minuano
-  'sp-cidade-tiradentes-petshop-thatyepel': { lat: -23.585, lng: -46.4 }, // Petshop Thatyepel Centro estético animal
-  'sp-cidade-tiradentes-oticas-queirooz': { lat: -23.587, lng: -46.405 }, // Óticas Queirooz
-  'sp-ermelino-show-pet-center': { lat: -23.487, lng: -46.479 }, // Show Pet Center - Loja 1
-  'sp-ermelino-cipromp-sp': { lat: -23.496, lng: -46.445 }, // CIPROMP-SP
-  'sp-ermelino-uvis': { lat: -23.496, lng: -46.445 }, // UVIS Ermelino Matarazzo
-  'sp-ermelino-bolha-e-sabao-pet-shop': { lat: -23.49, lng: -46.48 }, // Bolha e sabão Pet Shop
-  'sp-itaim-paulista-imobiliaria-casa-sp': { lat: -23.493, lng: -46.398 }, // Imobiliária CASA SP
-  'sp-itaquera-amor-cao-e-gato': { lat: -23.54, lng: -46.47 }, // Amor Cão e Gato
-  'sp-jd-coimbra-vet-17': { lat: -23.515, lng: -46.498 }, // Clínica Veterinária Vet 17
-  'sp-jd-panorama-alpha-petz': { lat: -23.59, lng: -46.545 }, // Alpha Petz
-  'sp-jd-popular-caoboy': { lat: -23.525, lng: -46.535 }, // CãoBoy Rações e Produtos
-  'sp-mooca-kozonoe-academia': { lat: -23.559, lng: -46.597 }, // Kozonoe Academia
-  'sp-parque-paulistano-auqmia-pet-shop': { lat: -23.502, lng: -46.425 }, // auQmia Pet Shop
-  'sp-parque-sao-lucas-universo-luz': { lat: -23.58, lng: -46.54 }, // Universo Luz Iluminação e Elétrica Ltda.
-  'sp-sao-miguel-pet-do-parque': { lat: -23.5, lng: -46.44 }, // Pet do Parque
-  'sp-sao-miguel-familia-da-pesca': { lat: -23.501, lng: -46.444 }, // Loja Família da Pesca
-  'sp-tatuape-buddie-dog-spa': { lat: -23.54, lng: -46.576 }, // Buddie Dog Spa
-  'sp-tatuape-animal-farma': { lat: -23.538, lng: -46.57 }, // Animal Farma
-  'sp-vila-aricanduva-reino-animal': { lat: -23.57, lng: -46.515 }, // Reino Animal Pet Shop
-  'sp-vila-carrao-cekerelle-cafe': { lat: -23.555, lng: -46.54 }, // Cekerelle Café
-  'sp-vila-cisper-patricia-oliveira-podologa': { lat: -23.585, lng: -46.485 }, // Patrícia Oliveira Podóloga
-  'sp-vila-cisper-ear-studio': { lat: -23.585, lng: -46.485 }, // E.A.R. Studio Treinamento Funcional
-  'sp-vila-formosa-paraiso-silvestre': { lat: -23.56, lng: -46.555 }, // Paraíso Silvestre Veterinário
-  'sp-vila-granada-inphormatika': { lat: -23.53, lng: -46.495 }, // Inphormatika Assistência Técnica
-  'sp-vila-granada-tudo-de-banho-pet': { lat: -23.53, lng: -46.495 }, // Tudo de banho Pet
-  'sp-vila-re-camisetas-rapido': { lat: -23.528, lng: -46.505 }, // Camisetas Rápido
-  'sp-vila-re-paula-pets': { lat: -23.528, lng: -46.505 }, // Paula Pets
-  'sp-vila-silvia-amigaozao-pet-shop': { lat: -23.545, lng: -46.505 }, // Amigãozão Pet Shop e Clínica Veterinária
-
-  /* ===================== SÃO PAULO — PENHA ===================== */
-  'sp-penha-decor-colors': { lat: -23.525, lng: -46.535 }, // Decor Colors Penha
-  'sp-penha-love-vet': { lat: -23.528, lng: -46.53 }, // Clínica Veterinária Love.vet
-  'sp-penha-clube-esportivo': { lat: -23.524, lng: -46.54 }, // Clube Esportivo da Penha
-  'sp-penha-subprefeitura': { lat: -23.527, lng: -46.527 }, // Subprefeitura Regional Penha
-  'sp-penha-estetica-canina-valentin': { lat: -23.532, lng: -46.512 }, // Estética Canina Valentin
-  'sp-penha-tiesi-auto-pecas': { lat: -23.52, lng: -46.51 }, // Tiesi Auto Peças
-
-  /* ===================== GUARULHOS ===================== */
-  'guarulhos-itapegica-internacional-shopping': { lat: -23.4490, lng: -46.5330 }, // Internacional Shopping (praça de alimentação)
-  'guarulhos-ponte-grande-centro-vet': { lat: -23.4720, lng: -46.5260 }, // Centro Vet. Ponte Grande
-  'guarulhos-ponte-grande-correios': { lat: -23.4720, lng: -46.5260 }, // Correios
-  'guarulhos-vila-das-palmeiras-asa-clinica': { lat: -23.4560, lng: -46.5420 }, // ASA Clínica Veterinária
-
-  /* ===================== GRANDE SÃO PAULO ===================== */
-  'aruja-mutts-clinica-vet': { lat: -23.3960, lng: -46.3200 }, // Mutts - Clínica Vet. e Estética Animal
-  'barueri-bar-baixo-alpha': { lat: -23.5000, lng: -46.8470 }, // Bar Baixo Alpha
-  'barueri-gabichos-zen-cia': { lat: -23.5000, lng: -46.8470 }, // Gabichos Zen & Cia
-  'cajamar-pet-cao': { lat: -23.3550, lng: -46.8780 }, // Pet Cão
-  'campo-limpo-paulista-vetfarmaco': { lat: -23.2070, lng: -46.7880 }, // VETFARMACO
-  'embu-das-artes-cia-opa': { lat: -23.6490, lng: -46.8520 }, // Cia Opa
-  'itaquaquecetuba-veterinaria-california': { lat: -23.4860, lng: -46.3480 }, // Veterinária Califórnia
-  'maua-clinica-vet-popular-sos-pet': { lat: -23.6670, lng: -46.4610 }, // Clínica Vet. Popular SOS Pet
-  'osasco-st-flex-borrachas-e-metais': { lat: -23.5320, lng: -46.7920 }, // ST Flex Borrachas e Metais
-  'osasco-banca-padroeira-do-brasil': { lat: -23.5130, lng: -46.7860 }, // Banca Padroeira do Brasil
-  'santana-de-parnaiba-petland-alphaville': { lat: -23.4880, lng: -46.8380 }, // Petland Alphaville
-  'santana-de-parnaiba-pinkao-pet-center': { lat: -23.5040, lng: -46.8330 }, // Pinkão Pet Center
-  'taboao-da-serra-shopping-taboao': { lat: -23.6150, lng: -46.7770 }, // Shopping Taboão
-
-  /* ===================== ABC PAULISTA ===================== */
-  'diadema-shopping-praca-da-moca': { lat: -23.6860, lng: -46.6230 }, // Shopping Praça da Moça
-  'santo-andre-cini': { lat: -23.6900, lng: -46.5100 }, // CINI Centro Integrado de Neurologia Infantil
-  'sao-bernardo-golden-square-shopping': { lat: -23.7120, lng: -46.5580 }, // Golden Square Shopping
-  'sao-bernardo-centro-espirita-seara-de-jesus': { lat: -23.6600, lng: -46.5700 }, // Centro Espírita Seara de Jesus
-
-  /* ===================== INTERIOR / LITORAL ===================== */
-  'ilhabela-ilhabela-republic': { lat: -23.7900, lng: -45.3620 }, // Ilhabela Republic
-  'ilhabela-chales': { lat: -23.7950, lng: -45.4020 } // Ilhabela Chalés
+  'sp-aclimacao-costelao-do-boni': { lat: -23.574787, lng: -46.631992 }, // Costelão do Boni
+  'sp-bela-vista-playeasy': { lat: -23.552273, lng: -46.656728 }, // Playeasy
+  'sp-consolacao-shopping-frei-caneca': { lat: -23.555005, lng: -46.655597 }, // Shopping Frei Caneca
+  'sp-liberdade-angry-cat-coffee-shop': { lat: -23.560958, lng: -46.634850 }, // Angry Cat Coffee Shop
+  'sp-higienopolis-kahu': { lat: -23.535908, lng: -46.659459 }, // Kahu - O Lar do seu Pet
+  'sp-se-instituto-edison': { lat: -23.552519, lng: -46.630219 }, // Instituto Edison
+  'sp-cambuci-pet-vet-cia': { lat: -23.567882, lng: -46.623338 }, // Pet Vet & Cia Animal Center
+  'sp-campo-limpo-shopping': { lat: -23.625446, lng: -46.765196 }, // Shopping Campo Limpo (praça de alimentação)
+  'sp-chacara-santo-antonio-staypet': { lat: -23.634588, lng: -46.695545 }, // StayPet
+  'sp-indianopolis-vet-medicina-veterinaria-avancada': { lat: -23.605075, lng: -46.653897 }, // VET - Medicina Veterinária Avançada
+  'sp-jardim-da-saude-shopping-plaza-sul': { lat: -23.620782, lng: -46.626794 }, // Shopping Plaza Sul (praça de alimentação P2)
+  'sp-mirandopolis-clinica-rua-das-rosas': { lat: -23.605454, lng: -46.642187 }, // Clínica Veterinária Rua das Rosas
+  'sp-santo-amaro-clinica-vet-care-help': { lat: -23.646997, lng: -46.704902 }, // Clínica Vet Care Help
+  'sp-vila-mariana-hospedaria-de-caes': { lat: -23.580433, lng: -46.646284 }, // Hospedaria de Cães
+  'sp-vila-santa-catarina-centro-fenix': { lat: -23.654986, lng: -46.660636 }, // Centro de Promoção Social Fênix
+  'sp-barra-funda-instituto-oswaldo-quirino': { lat: -23.530680, lng: -46.657110 }, // Instituto Educacional Oswaldo Quirino
+  'sp-pinheiros-restaurante-estela-passoni': { lat: -23.561331, lng: -46.683706 }, // Restaurante Estela Passoni
+  'sp-pinheiros-loja-novidario': { lat: -23.562107, lng: -46.699144 }, // Loja Novidário
+  'sp-pinheiros-crie-camisetas-online': { lat: -23.559670, lng: -46.688926 }, // Crie Camisetas Online
+  'sp-vila-madalena-casa-de-cultura-os-capoeira': { lat: -23.559870, lng: -46.687197 }, // Casa de Cultura Os Capoeira
+  'sp-vila-madalena-uniformeasy': { lat: -23.557984, lng: -46.690120 }, // UniformEasy
+  'sp-caninde-shopping-d': { lat: -23.519158, lng: -46.625133 }, // Shopping D
+  'sp-casa-verde-disk-agua': { lat: -23.507568, lng: -46.659856 }, // Disk Água Casa Verde
+  'sp-imirim-patinhas-urbanas': { lat: -23.496194, lng: -46.647198 }, // Patinhas Urbanas
+  'sp-jardim-japao-mercadao-pet-vila-maria': { lat: -23.507056, lng: -46.577335 }, // Mercadão Pet Vila Maria
+  'sp-jardim-pirituba-cantareira-norte-shopping': { lat: -23.517182, lng: -46.712538 }, // Cantareira Norte Shopping
+  'sp-parada-inglesa-perpetuare-pet': { lat: -23.489996, lng: -46.609218 }, // Perpetuare Pet
+  'sp-santana-coisa-boa-comidinhas-da-dona-re': { lat: -23.493171, lng: -46.623160 }, // Coisa Boa! Comidinhas da Dona Rê
+  'sp-tremembe-studio-gi-santos': { lat: -23.460574, lng: -46.626544 }, // Studio Gi Santos
+  'sp-vila-maria-clinica-veterinaria-vila-maria': { lat: -23.513498, lng: -46.583694 }, // Clínica Veterinária Vila Maria
+  'sp-agua-rasa-nicolau-imoveis': { lat: -23.575647, lng: -46.552209 }, // Nicolau Imóveis
+  'sp-belenzinho-centro-vet-olemkao': { lat: -23.540633, lng: -46.590285 }, // Centro Veterinário Olemkao
+  'sp-bras-just-denim': { lat: -23.539427, lng: -46.614554 }, // Just Denim
+  'sp-cangaiba-ecopatas-sede': { lat: -23.505928, lng: -46.524137 }, // Ecopatas - SEDE (Parque Sabesp Cangaíba)
+  'sp-cohab-i-grupo-escoteiro-minuano': { lat: -23.550361, lng: -46.487758 }, // 71 Grupo Escoteiro Minuano
+  'sp-cidade-tiradentes-petshop-thatyepel': { lat: -23.580171, lng: -46.397056 }, // Petshop Thatyepel Centro estético animal
+  'sp-cidade-tiradentes-oticas-queirooz': { lat: -23.579863, lng: -46.404098 }, // Óticas Queirooz
+  'sp-ermelino-show-pet-center': { lat: -23.490960, lng: -46.474393 }, // Show Pet Center - Loja 1
+  'sp-ermelino-cipromp-sp': { lat: -23.510183, lng: -46.506178 }, // CIPROMP-SP
+  'sp-ermelino-uvis': { lat: -23.510183, lng: -46.506178 }, // UVIS Ermelino Matarazzo
+  'sp-ermelino-bolha-e-sabao-pet-shop': { lat: -23.497971, lng: -46.481783 }, // Bolha e sabão Pet Shop
+  'sp-itaim-paulista-imobiliaria-casa-sp': { lat: -23.498714, lng: -46.399227 }, // Imobiliária CASA SP
+  'sp-itaquera-amor-cao-e-gato': { lat: -23.551617, lng: -46.512457 }, // Amor Cão e Gato
+  'sp-jd-coimbra-vet-17': { lat: -23.531474, lng: -46.478099 }, // Clínica Veterinária Vet 17
+  'sp-jd-panorama-alpha-petz': { lat: -23.602953, lng: -46.536271 }, // Alpha Petz
+  'sp-jd-popular-caoboy': { lat: -23.516910, lng: -46.509294 }, // CãoBoy Rações e Produtos
+  'sp-mooca-kozonoe-academia': { lat: -23.553770, lng: -46.618670 }, // Kozonoe Academia
+  'sp-parque-paulistano-auqmia-pet-shop': { lat: -23.484198, lng: -46.425324 }, // auQmia Pet Shop
+  'sp-parque-sao-lucas-universo-luz': { lat: -23.608681, lng: -46.523592 }, // Universo Luz Iluminação e Elétrica Ltda.
+  'sp-sao-miguel-pet-do-parque': { lat: -23.487676, lng: -46.432514 }, // Pet do Parque
+  'sp-sao-miguel-familia-da-pesca': { lat: -23.502607, lng: -46.453113 }, // Loja Família da Pesca
+  'sp-tatuape-buddie-dog-spa': { lat: -23.538999, lng: -46.558627 }, // Buddie Dog Spa
+  'sp-tatuape-animal-farma': { lat: -23.542302, lng: -46.563073 }, // Animal Farma
+  'sp-vila-aricanduva-reino-animal': { lat: -23.539366, lng: -46.536819 }, // Reino Animal Pet Shop
+  'sp-vila-carrao-cekerelle-cafe': { lat: -23.551076, lng: -46.541053 }, // Cekerelle Café
+  'sp-vila-cisper-patricia-oliveira-podologa': { lat: -23.491993, lng: -46.492961 }, // Patrícia Oliveira Podóloga
+  'sp-vila-cisper-ear-studio': { lat: -23.496419, lng: -46.496735 }, // E.A.R. Studio Treinamento Funcional
+  'sp-vila-formosa-paraiso-silvestre': { lat: -23.563129, lng: -46.548983 }, // Paraíso Silvestre Veterinário
+  'sp-vila-granada-inphormatika': { lat: -23.524387, lng: -46.507370 }, // Inphormatika Assistência Técnica
+  'sp-vila-granada-tudo-de-banho-pet': { lat: -23.522027, lng: -46.509383 }, // Tudo de banho Pet
+  'sp-vila-re-camisetas-rapido': { lat: -23.530505, lng: -46.490821 }, // Camisetas Rápido
+  'sp-vila-re-paula-pets': { lat: -23.524158, lng: -46.499550 }, // Paula Pets
+  'sp-vila-silvia-amigaozao-pet-shop': { lat: -23.498631, lng: -46.506633 }, // Amigãozão Pet Shop e Clínica Veterinária
+  'sp-penha-decor-colors': { lat: -23.516910, lng: -46.509294 }, // Decor Colors Penha
+  'sp-penha-love-vet': { lat: -23.516168, lng: -46.543279 }, // Clínica Veterinária Love.vet
+  'sp-penha-clube-esportivo': { lat: -23.523135, lng: -46.550764 }, // Clube Esportivo da Penha
+  'sp-penha-subprefeitura': { lat: -23.519218, lng: -46.521557 }, // Subprefeitura Regional Penha
+  'sp-penha-estetica-canina-valentin': { lat: -23.529849, lng: -46.551368 }, // Estética Canina Valentin
+  'sp-penha-tiesi-auto-pecas': { lat: -23.524592, lng: -46.535260 }, // Tiesi Auto Peças
+  'guarulhos-itapegica-internacional-shopping': { lat: -23.484906, lng: -46.540006 }, // Internacional Shopping (praça de alimentação)
+  'guarulhos-ponte-grande-centro-vet': { lat: -23.492582, lng: -46.546386 }, // Centro Vet. Ponte Grande
+  'guarulhos-ponte-grande-correios': { lat: -23.492582, lng: -46.546386 }, // Correios
+  'guarulhos-vila-das-palmeiras-asa-clinica': { lat: -23.469481, lng: -46.543441 }, // ASA Clínica Veterinária
+  'aruja-mutts-clinica-vet': { lat: -23.404184, lng: -46.341713 }, // Mutts - Clínica Vet. e Estética Animal
+  'barueri-bar-baixo-alpha': { lat: -23.495512, lng: -46.848588 }, // Bar Baixo Alpha
+  'barueri-gabichos-zen-cia': { lat: -23.498507, lng: -46.854536 }, // Gabichos Zen & Cia
+  'cajamar-pet-cao': { lat: -23.404194, lng: -46.861551 }, // Pet Cão
+  'campo-limpo-paulista-vetfarmaco': { lat: -23.206334, lng: -46.788607 }, // VETFARMACO
+  'embu-das-artes-cia-opa': { lat: -23.671460, lng: -46.798544 }, // Cia Opa
+  'itaquaquecetuba-veterinaria-california': { lat: -23.421049, lng: -46.350220 }, // Veterinária Califórnia
+  'maua-clinica-vet-popular-sos-pet': { lat: -23.688886, lng: -46.444851 }, // Clínica Vet. Popular SOS Pet
+  'osasco-st-flex-borrachas-e-metais': { lat: -23.543528, lng: -46.775711 }, // ST Flex Borrachas e Metais
+  'osasco-banca-padroeira-do-brasil': { lat: -23.475426, lng: -46.777374 }, // Banca Padroeira do Brasil
+  'santana-de-parnaiba-petland-alphaville': { lat: -23.463072, lng: -46.874893 }, // Petland Alphaville
+  'santana-de-parnaiba-pinkao-pet-center': { lat: -23.465129, lng: -46.854963 }, // Pinkão Pet Center
+  'taboao-da-serra-shopping-taboao': { lat: -23.608380, lng: -46.767539 }, // Shopping Taboão
+  'diadema-shopping-praca-da-moca': { lat: -23.694049, lng: -46.625590 }, // Shopping Praça da Moça
+  'santo-andre-cini': { lat: -23.662537, lng: -46.522093 }, // CINI Centro Integrado de Neurologia Infantil
+  'sao-bernardo-golden-square-shopping': { lat: -23.683976, lng: -46.558347 }, // Golden Square Shopping
+  'sao-bernardo-centro-espirita-seara-de-jesus': { lat: -23.660167, lng: -46.562007 }, // Centro Espírita Seara de Jesus
+  'ilhabela-ilhabela-republic': { lat: -23.774072, lng: -45.353029 }, // Ilhabela Republic
+  'ilhabela-chales': { lat: -23.892018, lng: -45.460971 }, // Ilhabela Chalés
 };
