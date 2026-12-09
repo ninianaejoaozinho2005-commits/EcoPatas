@@ -735,16 +735,87 @@
   // CÁLCULO DE DISTÂNCIA E ORDENAÇÃO
   // ========================================================================
 
+  /* ==========================================================================
+     NOVO: DISTÂNCIA PELO CAMINHO MAIS RÁPIDO (DE CARRO)
+     Usa o serviço público OSRM (OpenStreetMap). Uma única consulta traz a distância e o
+     tempo do caminho mais rápido do usuário até os pontos candidatos (os mais próximos em
+     linha reta). Se o serviço falhar, o site volta sozinho para a distância em linha reta.
+     Para trocar de servidor, defina apiOsrm em js/pontos.js (ex.: seu próprio OSRM).
+     ========================================================================== */
+  var URL_OSRM = String(CFG.apiOsrm || 'https://router.project-osrm.org/').replace(/\/?$/, '/');
+  var ROTAS = {}; // memória: posição do usuário -> { mapa: { idDoPonto: { km, min } }, quando }
+
+  function chaveUsuarioRota(usuario) {
+    return Number(usuario.lat).toFixed(4) + ',' + Number(usuario.lng).toFixed(4);
+  }
+
+  // 75 -> "1 h 15 min" | 12 -> "12 min"
+  function formatarTempo(min) {
+    if (!isFinite(min)) return '';
+    var m = Math.max(1, Math.round(min));
+    if (m < 60) return m + ' min';
+    var h = Math.floor(m / 60), r = m % 60;
+    return h + ' h' + (r ? ' ' + r + ' min' : '');
+  }
+
+  // Busca (uma vez por posição) as rotas até os candidatos. Nunca dá erro: no pior caso devolve mapa vazio.
+  async function carregarRotas(usuario) {
+    var chave = chaveUsuarioRota(usuario);
+    var guardado = ROTAS[chave];
+    // Reaproveita: se já temos rotas, ou se falhou há menos de 1 minuto (evita esperar timeout a cada clique no filtro).
+    if (guardado && (Object.keys(guardado.mapa).length || Date.now() - guardado.quando < 60000)) return guardado.mapa;
+    var mapa = {};
+    try {
+      // Candidatos: os mais próximos em linha reta (pelo menos o limite da lista).
+      var quantos = Math.max(Number(CFG.candidatosRota) || 25, CFG.limitePontos);
+      var candidatos = PONTOS.map(function (p) {
+        return { p: p, d: distanciaKm(usuario.lat, usuario.lng, p.lat, p.lng) };
+      }).sort(function (a, b) { return a.d - b.d; }).slice(0, quantos).map(function (x) { return x.p; });
+      if (candidatos.length) {
+        // OSRM usa "longitude,latitude". Índice 0 = usuário; 1..N = candidatos.
+        var coords = [usuario].concat(candidatos).map(function (c) {
+          return Number(c.lng).toFixed(6) + ',' + Number(c.lat).toFixed(6);
+        }).join(';');
+        var url = URL_OSRM + 'table/v1/driving/' + coords + '?sources=0&annotations=distance,duration';
+        var ctrl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 7000);
+        var resp = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+        clearTimeout(timer);
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        var dados = await resp.json();
+        if (dados.code !== 'Ok' || !dados.distances || !dados.durations) throw new Error('resposta ' + dados.code);
+        candidatos.forEach(function (p, i) {
+          var metros = dados.distances[0][i + 1];
+          var segundos = dados.durations[0][i + 1];
+          if (metros != null && segundos != null) mapa[p.id] = { km: metros / 1000, min: segundos / 60 };
+        });
+      }
+    } catch (e) {
+      if (window.console) console.warn('EcoPatas: não consegui calcular as rotas, usando linha reta ->', e && e.message ? e.message : e);
+      mapa = {};
+    }
+    ROTAS[chave] = { mapa: mapa, quando: Date.now() };
+    return mapa;
+  }
+
   // Recebe de onde a pessoa está e qual filtro está ligado; devolve a lista de
   // pontos do mais perto ao mais longe, já cortada no limite configurado.
   function ordenarPorDistancia(usuario, materiaisAtivos) {
     // Cria uma CÓPIA de cada ponto (com Object.assign) e acrescenta um campo novo
     // chamado "distancia" com a distância em km até o usuário.
     // Copiar é importante para não alterar a base original de pontos.
-    var lista = PONTOS.map(function (ponto) {
+    // NOVO: rotas já carregadas para esta posição (vazio = usa linha reta).
+    var rotas = (ROTAS[chaveUsuarioRota(usuario)] || {}).mapa || {};
+    var temRotas = Object.keys(rotas).length > 0;
+    // Com rotas, a lista fica só com os candidatos (assim ninguém é comparado em critérios diferentes).
+    var base = temRotas ? PONTOS.filter(function (ponto) { return rotas[ponto.id]; }) : PONTOS;
+    var lista = base.map(function (ponto) {
+      var r = rotas[ponto.id];
       return Object.assign({}, ponto, {
-        // Calcula a distância em linha reta do usuário até este ponto.
-        distancia: distanciaKm(usuario.lat, usuario.lng, ponto.lat, ponto.lng)
+        // Distância do caminho mais rápido (se houver) ou, senão, em linha reta.
+        distancia: r ? r.km : distanciaKm(usuario.lat, usuario.lng, ponto.lat, ponto.lng),
+        minutos: r ? r.min : null,
+        porRota: !!r
       });
     });
 
@@ -838,7 +909,7 @@
       '<span class="ponto-tipo">' + escaparHtml(ponto.tipo || 'Ponto de coleta') + '</span>' +
       // Distância em destaque (número grande) + a frase de referência.
       '<p class="distancia-destaque"><strong>' + formatarDistancia(ponto.distancia) + '</strong>' +
-      '<span>' + referencia + '</span></p>' +
+      '<span>' + referencia + (ponto.porRota ? ' · cerca de ' + formatarTempo(ponto.minutos) + ' de carro' : '') + '</span></p>' +
       // Começa a lista de informações (endereço, horário, contato).
       '<ul class="info-lista">' +
         // Endereço completo montado pela função montarEndereco + o CEP do ponto.
@@ -915,7 +986,7 @@
           // Distância em destaque.
           '<strong>' + formatarDistancia(ponto.distancia) + '</strong>' +
           // Legenda embaixo do número, diferente para o primeiro item.
-          '<span>' + (ponto.aceita && indice === 0 ? 'mais próximo' : '') + '</span>' +
+          '<span>' + (ponto.aceita && indice === 0 ? 'mais próximo' : '') + (ponto.porRota ? (ponto.aceita && indice === 0 ? ' · ' : '') + formatarTempo(ponto.minutos) + ' de carro' : '') + '</span>' +
           // Dois links rápidos: abrir a rota e centralizar o mapa.
           '<div class="point-links">' +
             // Link para o Google Maps (abre em aba nova).
@@ -1200,7 +1271,7 @@
       var conteudo =
         '<b>' + escaparHtml(ponto.nome) + '</b>' +
         escaparHtml(montarEndereco(ponto)) + '<br>' +
-        formatarDistancia(ponto.distancia) + // MUDANÇA: só a medida (m ou km), sem "em linha reta"
+        formatarDistancia(ponto.distancia) + (ponto.porRota ? ' · ' + formatarTempo(ponto.minutos) + ' de carro' : '') + // MUDANÇA: só a medida (m ou km), sem "em linha reta"
         
         (destaque ? '<br><strong>Ponto mais próximo</strong>' : '');
       marcador.addListener('click', (function (c, p) {
@@ -1440,7 +1511,7 @@
       '. Encontramos <strong>' + lista.length + '</strong> ' +
       (lista.length === 1 ? 'ponto de coleta' : 'pontos de coleta') +
       ' e o mais próximo está a <strong>' + formatarDistancia(proximo.distancia) +
-      '</strong>.'; // MUDANÇA: sem "em linha reta"
+      '</strong>' + (proximo.porRota ? ' pelo caminho mais rápido de carro (cerca de ' + formatarTempo(proximo.minutos) + ')' : '') + '.'; // MUDANÇA: sem "em linha reta"
   }
 
   async function aplicarBusca(usuario) {
@@ -1463,6 +1534,7 @@
     }
 
     // Calcula a lista completa: quem aceita os itens marcados primeiro, os demais depois (já marcados com "aceita").
+    await carregarRotas(usuario); // NOVO: distância pelo caminho mais rápido (se falhar, segue em linha reta)
     var lista = ordenarPorDistancia(usuario, estado.materiaisAtivos);
     // Guarda a lista na memória da aplicação (o botão "Ver no mapa" consulta ela).
     estado.ordenados = lista;
@@ -1901,6 +1973,7 @@
   function trocarPontos(lista) {
     // Recalcula a lista válida, já com as posições conhecidas.
     PONTOS = prepararPontos(aplicarCoordenadasLocais(lista));
+    ROTAS = {}; // NOVO: pontos mudaram, as rotas guardadas deixam de valer
     // Redesenha os botões de filtro (as contagens mudam).
     renderFiltros();
     // Atualiza os números da seção "Impacto".
