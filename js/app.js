@@ -749,6 +749,10 @@
     return Number(usuario.lat).toFixed(4) + ',' + Number(usuario.lng).toFixed(4);
   }
 
+  // NOVO: interruptor que decide se o tempo de carro aparece na tela (false = escondido do usuário).
+  // O cálculo das rotas continua funcionando normalmente; só o TEXTO deixa de ser mostrado.
+  var MOSTRAR_TEMPO_CARRO = false; // troque para true se um dia quiser mostrar "X min de carro" de novo
+
   // 75 -> "1 h 15 min" | 12 -> "12 min"
   function formatarTempo(min) {
     if (!isFinite(min)) return '';
@@ -934,7 +938,7 @@
       '<span class="ponto-tipo">' + escaparHtml(ponto.tipo || 'Ponto de coleta') + '</span>' +
       // Distância em destaque (número grande) + a frase de referência.
       '<p class="distancia-destaque"><strong>' + formatarDistancia(ponto.distancia) + '</strong>' +
-      '<span>' + referencia + (ponto.porRota ? ' · cerca de ' + formatarTempo(ponto.minutos) + ' de carro' : '') + '</span></p>' +
+      '<span>' + referencia + '</span></p>' +
       // Começa a lista de informações (endereço, horário, contato).
       '<ul class="info-lista">' +
         // Endereço completo montado pela função montarEndereco + o CEP do ponto.
@@ -1011,7 +1015,8 @@
           // Distância em destaque.
           '<strong>' + formatarDistancia(ponto.distancia) + '</strong>' +
           // Legenda embaixo do número, diferente para o primeiro item.
-          '<span>' + (ponto.aceita && indice === 0 ? 'mais próximo' : '') + (ponto.porRota ? (ponto.aceita && indice === 0 ? ' · ' : '') + formatarTempo(ponto.minutos) + ' de carro' : '') + '</span>' +
+          // MUDANÇA: o "X min de carro" só aparece se MOSTRAR_TEMPO_CARRO for true (hoje está escondido).
+          '<span>' + (ponto.aceita && indice === 0 ? 'mais próximo' : '') + (MOSTRAR_TEMPO_CARRO && ponto.porRota ? (ponto.aceita && indice === 0 ? ' · ' : '') + formatarTempo(ponto.minutos) + ' de carro' : '') + '</span>' + // legenda do item da lista: "mais próximo" e, opcionalmente, o tempo de carro
           // Dois links rápidos: abrir a rota e centralizar o mapa.
           '<div class="point-links">' +
             // Link para o Google Maps (abre em aba nova).
@@ -1297,7 +1302,8 @@
       var conteudo =
         '<b>' + escaparHtml(ponto.nome) + '</b>' +
         escaparHtml(montarEndereco(ponto)) + '<br>' +
-        formatarDistancia(ponto.distancia) + (ponto.porRota ? ' · ' + formatarTempo(ponto.minutos) + ' de carro' : '') + // MUDANÇA: só a medida (m ou km), sem "em linha reta"
+        // MUDANÇA: no balão do mapa, o tempo de carro só aparece se MOSTRAR_TEMPO_CARRO for true (hoje fica só a distância).
+        formatarDistancia(ponto.distancia) + (MOSTRAR_TEMPO_CARRO && ponto.porRota ? ' · ' + formatarTempo(ponto.minutos) + ' de carro' : '') + // distância (m ou km) + tempo de carro opcional
         
         (destaque ? '<br><strong>Ponto mais próximo</strong>' : '');
       marcador.addListener('click', (function (c, p) {
@@ -1551,7 +1557,8 @@
       '. Encontramos <strong>' + lista.length + '</strong> ' +
       (lista.length === 1 ? 'ponto de coleta' : 'pontos de coleta') +
       ' e o mais próximo está a <strong>' + formatarDistancia(proximo.distancia) +
-      '</strong>' + (proximo.porRota ? ' pelo caminho mais rápido de carro (cerca de ' + formatarTempo(proximo.minutos) + ')' : '') + '.'; // MUDANÇA: sem "em linha reta"
+      // MUDANÇA: a frase "pelo caminho mais rápido de carro (cerca de X min)" só aparece se MOSTRAR_TEMPO_CARRO for true.
+      '</strong>' + (MOSTRAR_TEMPO_CARRO && proximo.porRota ? ' pelo caminho mais rápido de carro (cerca de ' + formatarTempo(proximo.minutos) + ')' : '') + '.'; // fecha o resumo da busca com ponto final
   }
 
   async function aplicarBusca(usuario) {
@@ -1883,6 +1890,162 @@
       ? 'Ainda faltam ' + faltam.length + ' pontos pelo CEP (' + faltam.slice(0, 5).join(', ') + (faltam.length > 5 ? '...' : '') + '). Espere o site terminar e rode de novo.'
       : 'Pronto: ' + linhas.length + ' pontos pelo CEP. O texto foi copiado (ou copie do console) e cole em js/coordenadas.js, substituindo tudo.';
   // Fecha ecopatasExportarCoordenadas.
+  };
+
+  /* ========================================================================
+     NOVO: CONFERIR A POSIÇÃO DOS PONTOS COM O GOOGLE (endereço completo, com número)
+     Por que: o CEP só localiza a RUA; pontos em ruas compridas podem ficar a centenas de metros do lugar certo.
+     O Google acha o ENDEREÇO COM NÚMERO e diz o quão preciso foi (ROOFTOP = no prédio; RANGE_INTERPOLATED = no número da rua).
+     Como usar (uma vez, e de novo quando cadastrar pontos novos): abra o site, espere o mapa aparecer, aperte F12,
+     aba Console, e digite  ecopatasConferirComGoogle()  (ou ecopatasConferirComGoogle(200) para mudar o limite em metros).
+     Ele mostra uma tabela com os pontos que estão a mais de 200 m do que o Google achou e copia um js/coordenadas.js novo.
+     ====================================================================== */
+  window.ecopatasConferirComGoogle = async function (limiarMetros) {
+    var limiar = Number(limiarMetros) || 200; // diferença (em metros) a partir da qual o ponto é considerado fora do lugar
+    if (!(window.google && google.maps)) return 'O Google Maps ainda não carregou. Espere o mapa aparecer e tente de novo.';
+    try { if (google.maps.importLibrary) await google.maps.importLibrary('geocoding'); } catch (e) { /* segue: Geocoder antigo */ }
+    if (!google.maps.Geocoder) return 'O Geocoder do Google não está disponível neste carregamento do mapa.';
+    var geocoder = new google.maps.Geocoder();
+    var pontos = Array.isArray(window.ECOPATAS_PONTOS) ? window.ECOPATAS_PONTOS : [];
+    var esperar = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+    var consultar = function (endereco) {
+      return new Promise(function (ok) {
+        geocoder.geocode({ address: endereco, componentRestrictions: { country: 'BR' }, region: 'br' }, function (res, status) { ok({ res: res, status: status }); });
+      });
+    };
+    var tabela = [], linhas = [], aConferir = [], aplicados = 0, mantidos = 0, negado = false;
+
+    for (var i = 0; i < pontos.length; i++) {
+      var p = pontos[i];
+      var atual = COORDENADAS[p.id];
+      var texto = [p.endereco, p.bairro, p.cidade + ' - ' + p.uf, p.cep, 'Brasil'].filter(Boolean).join(', ');
+      var r = await consultar(texto);
+      if (r.status === 'OVER_QUERY_LIMIT') { await esperar(1500); r = await consultar(texto); }
+      if (r.status === 'REQUEST_DENIED') { negado = true; break; }
+      var g = (r.status === 'OK' && r.res && r.res[0]) ? r.res[0] : null;
+      var novo = null, tipo = g ? g.geometry.location_type : r.status, parcial = !!(g && g.partial_match), metros = null;
+      if (g) {
+        novo = { lat: g.geometry.location.lat(), lng: g.geometry.location.lng() };
+        if (atual) metros = Math.round(distanciaKm(atual.lat, atual.lng, novo.lat, novo.lng) * 1000);
+      }
+      // Só confia no Google quando ele achou o número da rua (ROOFTOP ou RANGE_INTERPOLATED), sem "partial match" e sem pular longe demais (5 km).
+      var confiavel = !!(novo && !parcial && (tipo === 'ROOFTOP' || tipo === 'RANGE_INTERPOLATED') && (metros == null || metros < 5000));
+      var final = atual;
+      var nota = 'mantido';
+      if (confiavel && (metros == null || metros > 30)) { final = novo; nota = 'google ' + tipo + (metros != null ? ', mudou ' + metros + ' m' : ''); aplicados++; }
+      else { mantidos++; }
+      if (!confiavel && (!novo || metros == null || metros > limiar)) aConferir.push(p.nome + ' (' + (parcial ? 'PARTIAL_MATCH' : tipo) + (metros != null ? ', ' + metros + ' m de diferença' : '') + ')');
+      if (metros != null && metros > limiar) tabela.push({ ponto: p.nome, 'diferença (m)': metros, precisão_google: parcial ? tipo + ' (parcial)' : tipo, ação: confiavel ? 'trocado pelo Google' : 'CONFERIR à mão' });
+      if (final) linhas.push("  '" + p.id + "': { lat: " + Number(final.lat).toFixed(6) + ', lng: ' + Number(final.lng).toFixed(6) + ' }, // ' + p.nome + (nota !== 'mantido' ? ' [' + nota + ']' : ''));
+      await esperar(120); // respeita o limite de consultas do Google
+    }
+    if (negado) return 'O Google recusou (REQUEST_DENIED). No Google Cloud, ative a "Geocoding API" para a chave do site (e confira se a chave aceita este endereço do site). Depois rode de novo.';
+
+    tabela.sort(function (a, b) { return b['diferença (m)'] - a['diferença (m)']; });
+    if (tabela.length) console.table(tabela); else console.log('Nenhum ponto está a mais de ' + limiar + ' m do que o Google achou.');
+    var arquivo = "/* EcoPatas - COORDENADAS DOS PONTOS (conferidas pelo Google com o endereço completo).\n" +
+      "   Chave = id do ponto em js/pontos.js. Para refazer: abra o site, espere o mapa, e rode ecopatasConferirComGoogle() no console. */\n\n" +
+      "// Marca: 'cep' = o site confia nestas posições e não consulta os CEPs dos pontos de novo.\n" +
+      "window.ECOPATAS_COORDENADAS_ORIGEM = 'cep';\n\n" +
+      "window.ECOPATAS_COORDENADAS = {\n" + linhas.join('\n') + '\n};\n';
+    console.log(arquivo);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(arquivo).catch(function () { /* copie do console */ });
+    if (aConferir.length) console.warn('Pontos para conferir à mão (corrija o endereço/CEP na planilha, ou ajuste lat/lng no coordenadas.js):\n- ' + aConferir.join('\n- '));
+    return 'Pronto: ' + aplicados + ' ponto(s) ajustado(s) pelo Google, ' + mantidos + ' mantido(s), ' + aConferir.length + ' para conferir à mão. O novo js/coordenadas.js foi copiado (ou copie do console). Cole em js/coordenadas.js, substituindo tudo.';
+  };
+
+  /* ========================================================================
+     NOVO: CONFERIR A POSIÇÃO DOS PONTOS SEM GOOGLE (gratuito, usa o OpenStreetMap)
+     Procura o endereço COM NÚMERO no OpenStreetMap. Onde ele acha o número, a posição é corrigida sozinha.
+     Onde ele só acha a rua (ou nada), o ponto vai para uma lista "a conferir" com links do Google Maps (o site do
+     Google Maps, que é grátis) para você ver o lugar certo e copiar a latitude/longitude.
+     Como usar: abra o site, espere o mapa, F12 > Console, e digite:   await ecopatasConferirSemGoogle()
+     (leva uns 2 a 4 minutos: 1 consulta por segundo, como o OpenStreetMap exige). No fim ele baixa um arquivo
+     "ecopatas-conferencia.html" com a lista e copia um js/coordenadas.js novo com as correções automáticas.
+     ====================================================================== */
+  window.ecopatasConferirSemGoogle = async function (limiarMetros) {
+    var limiar = Number(limiarMetros) || 200;
+    var pontos = Array.isArray(window.ECOPATAS_PONTOS) ? window.ECOPATAS_PONTOS : [];
+    var ajustados = [], conferir = [], linhas = [], confirmados = 0;
+    var gmaps = function (consulta) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(consulta); };
+    // "Rua X, 120 - Loja 2" -> { rua: 'Rua X', numero: '120' }
+    var separar = function (endereco) {
+      var t = String(endereco || '').split(/\s+-\s+/)[0];
+      var m = t.match(/^(.*?)\s*,\s*(\d{1,5})\b/) || t.match(/^(.*?)\s+(\d{1,5})$/);
+      return m ? { rua: m[1].trim(), numero: m[2] } : { rua: t.replace(/,?\s*s\/n\s*$/i, '').trim(), numero: '' };
+    };
+
+    for (var i = 0; i < pontos.length; i++) {
+      var p = pontos[i];
+      var atual = COORDENADAS[p.id];
+      var sep = separar(p.endereco);
+      var achado = null, soRua = null, erro = '';
+      try {
+        var base = CFG.apiNominatim + 'search?format=json&limit=5&addressdetails=1&countrycodes=br&email=' + encodeURIComponent(CFG.contatoTecnico);
+        var consultas = [
+          base + '&street=' + encodeURIComponent((sep.numero ? sep.numero + ' ' : '') + sep.rua) + '&city=' + encodeURIComponent(p.cidade),
+          base + '&q=' + encodeURIComponent([p.endereco, p.bairro, p.cidade, p.uf, 'Brasil'].filter(Boolean).join(', '))
+        ];
+        for (var c = 0; c < consultas.length && !achado; c++) {
+          var res = await buscarNominatim(consultas[c]);
+          var daCidade = (res || []).filter(function (r) { return mesmaCidade(r, p.cidade); });
+          // Achou o NÚMERO da rua? (o OpenStreetMap devolve house_number quando conhece o número)
+          var comNumero = daCidade.filter(function (r) {
+            return sep.numero && r.address && String(r.address.house_number || '').replace(/\D/g, '') === sep.numero;
+          })[0];
+          if (comNumero) achado = comNumero;
+          else if (!soRua && daCidade[0]) soRua = daCidade[0];
+        }
+      } catch (e) { erro = e && e.message ? e.message : String(e); }
+
+      var exato = !!achado;
+      var escolhido = achado || soRua;
+      var novo = escolhido ? { lat: parseFloat(escolhido.lat), lng: parseFloat(escolhido.lon) } : null;
+      var metros = (novo && atual) ? Math.round(distanciaKm(atual.lat, atual.lng, novo.lat, novo.lng) * 1000) : null;
+      var final = atual;
+      var nota = '';
+      if (exato && novo && (metros == null || (metros > 30 && metros < 5000))) { final = novo; nota = ' [OpenStreetMap com número' + (metros != null ? ', mudou ' + metros + ' m' : '') + ']'; ajustados.push({ nome: p.nome, id: p.id, metros: metros, lat: novo.lat, lng: novo.lng }); }
+      else if (exato) { confirmados++; }
+      if (!exato) conferir.push({ nome: p.nome, id: p.id, endereco: montarEndereco(p), cep: p.cep, motivo: soRua ? 'só a rua foi achada (sem o número)' : (erro ? 'erro na consulta: ' + erro : 'endereço não encontrado'), lat: final && final.lat, lng: final && final.lng });
+      if (final) linhas.push("  '" + p.id + "': { lat: " + Number(final.lat).toFixed(6) + ', lng: ' + Number(final.lng).toFixed(6) + ' }, // ' + p.nome + nota);
+      if ((i + 1) % 10 === 0) console.log('EcoPatas: conferidos ' + (i + 1) + ' de ' + pontos.length + '...');
+    }
+
+    // ---- Relatório em HTML (baixa sozinho) ----
+    var h = function (t) { return escaparHtml(String(t == null ? '' : t)); };
+    var linhaConferir = conferir.map(function (x) {
+      return '<tr><td><b>' + h(x.nome) + '</b><br><small>' + h(x.id) + '</small></td><td>' + h(x.endereco) + '<br><small>CEP ' + h(x.cep) + '</small></td>' +
+        '<td>' + h(x.motivo) + '</td>' +
+        '<td><a target="_blank" href="' + h(gmaps(x.endereco + ', ' + (x.cep || ''))) + '">Onde o Google Maps põe este endereço</a><br>' +
+        (x.lat != null ? '<a target="_blank" href="' + h(gmaps(x.lat + ',' + x.lng)) + '">Onde o site mostra hoje</a>' : '') + '</td></tr>';
+    }).join('\n');
+    var linhaAjustados = ajustados.map(function (x) {
+      return '<tr><td><b>' + h(x.nome) + '</b></td><td>' + (x.metros != null ? x.metros + ' m' : '—') + '</td><td><a target="_blank" href="' + h(gmaps(x.lat + ',' + x.lng)) + '">ver nova posição</a></td></tr>';
+    }).join('\n');
+    var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>EcoPatas - conferência de posições</title>' +
+      '<style>body{font-family:Arial,sans-serif;margin:24px;color:#222}table{border-collapse:collapse;width:100%;margin:12px 0 32px}td,th{border:1px solid #ccc;padding:8px;text-align:left;vertical-align:top}th{background:#347271;color:#fff}small{color:#666}</style></head><body>' +
+      '<h1>Conferência das posições</h1>' +
+      '<p>Pontos conferidos: <b>' + pontos.length + '</b> | corrigidos automaticamente: <b>' + ajustados.length + '</b> | já certos (diferença até 30 m): <b>' + confirmados + '</b> | a conferir: <b>' + conferir.length + '</b></p>' +
+      '<h2>A conferir à mão (' + conferir.length + ')</h2>' +
+      '<p><b>Como corrigir:</b> clique em "Onde o Google Maps põe este endereço" e em "Onde o site mostra hoje". Se estiverem a mais de ' + limiar + ' m um do outro, no Google Maps clique com o <b>botão direito</b> no lugar certo, clique nos números (latitude, longitude) para copiar, e no arquivo <code>js/coordenadas.js</code> troque os dois números da linha do ponto (procure pelo texto cinza abaixo do nome).</p>' +
+      '<table><tr><th>Ponto</th><th>Endereço</th><th>Motivo</th><th>Links</th></tr>' + linhaConferir + '</table>' +
+      '<h2>Corrigidos automaticamente (' + ajustados.length + ')</h2><table><tr><th>Ponto</th><th>Mudou</th><th>Link</th></tr>' + linhaAjustados + '</table></body></html>';
+    try {
+      var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'ecopatas-conferencia.html';
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { console.warn('Não consegui baixar o relatório; veja a lista abaixo.', e); }
+
+    var arquivo = "/* EcoPatas - COORDENADAS DOS PONTOS (conferidas com o OpenStreetMap usando o endereço completo).\n" +
+      "   Chave = id do ponto em js/pontos.js. Para refazer: abra o site, espere o mapa, e rode ecopatasConferirSemGoogle() no console. */\n\n" +
+      "// Marca: 'cep' = o site confia nestas posições e não consulta os CEPs dos pontos de novo.\n" +
+      "window.ECOPATAS_COORDENADAS_ORIGEM = 'cep';\n\n" +
+      "window.ECOPATAS_COORDENADAS = {\n" + linhas.join('\n') + '\n};\n';
+    console.log(arquivo);
+    if (conferir.length) console.warn('A conferir à mão:\n- ' + conferir.map(function (x) { return x.nome + ' (' + x.motivo + ')'; }).join('\n- '));
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(arquivo).catch(function () { /* copie do console */ });
+    return 'Pronto: ' + ajustados.length + ' corrigido(s) automaticamente, ' + confirmados + ' já certo(s), ' + conferir.length + ' a conferir à mão. O relatório "ecopatas-conferencia.html" foi baixado e o novo js/coordenadas.js foi copiado (ou copie do console).';
   };
 
   /* ========================================================================

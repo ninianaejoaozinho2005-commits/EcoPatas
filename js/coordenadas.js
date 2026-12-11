@@ -43,31 +43,31 @@ window.ECOPATAS_COORDENADAS = {
   'sp-cidade-tiradentes-petshop-thatyepel': { lat: -23.580171, lng: -46.397056 }, // Petshop Thatyepel Centro estético animal
   'sp-cidade-tiradentes-oticas-queirooz': { lat: -23.579863, lng: -46.404098 }, // Óticas Queirooz
   'sp-ermelino-show-pet-center': { lat: -23.490960, lng: -46.474393 }, // Show Pet Center - Loja 1
-  'sp-ermelino-cipromp-sp': { lat: -23.510183, lng: -46.506178 }, // CIPROMP-SP
+  'sp-ermelino-cipromp-sp': { lat: -23.503692, lng: -46.472196 }, // CIPROMP-SP
   'sp-ermelino-uvis': { lat: -23.510183, lng: -46.506178 }, // UVIS Ermelino Matarazzo
-  'sp-ermelino-bolha-e-sabao-pet-shop': { lat: -23.497971, lng: -46.481783 }, // Bolha e sabão Pet Shop
+  'sp-ermelino-bolha-e-sabao-pet-shop': { lat: -23.497963, lng: -46.482180 }, // Bolha e sabão Pet Shop
   'sp-itaim-paulista-imobiliaria-casa-sp': { lat: -23.498714, lng: -46.399227 }, // Imobiliária CASA SP
   'sp-itaquera-amor-cao-e-gato': { lat: -23.551617, lng: -46.512457 }, // Amor Cão e Gato
   'sp-jd-coimbra-vet-17': { lat: -23.531474, lng: -46.478099 }, // Clínica Veterinária Vet 17
   'sp-jd-panorama-alpha-petz': { lat: -23.602953, lng: -46.536271 }, // Alpha Petz
   'sp-jd-popular-caoboy': { lat: -23.516910, lng: -46.509294 }, // CãoBoy Rações e Produtos
   'sp-mooca-kozonoe-academia': { lat: -23.553770, lng: -46.618670 }, // Kozonoe Academia
-  'sp-parque-paulistano-auqmia-pet-shop': { lat: -23.484198, lng: -46.425324 }, // auQmia Pet Shop
+  'sp-parque-paulistano-auqmia-pet-shop': { lat: -23.485240, lng: -46.425243 }, // auQmia Pet Shop
   'sp-parque-sao-lucas-universo-luz': { lat: -23.608681, lng: -46.523592 }, // Universo Luz Iluminação e Elétrica Ltda.
-  'sp-sao-miguel-pet-do-parque': { lat: -23.487676, lng: -46.432514 }, // Pet do Parque
-  'sp-sao-miguel-familia-da-pesca': { lat: -23.502607, lng: -46.453113 }, // Loja Família da Pesca
+  'sp-sao-miguel-pet-do-parque': { lat: -23.487802, lng: -46.432479 }, // Pet do Parque
+  'sp-sao-miguel-familia-da-pesca': { lat: -23.505006, lng: -46.451162 }, // Loja Família da Pesca
   'sp-tatuape-buddie-dog-spa': { lat: -23.538999, lng: -46.558627 }, // Buddie Dog Spa
   'sp-tatuape-animal-farma': { lat: -23.542302, lng: -46.563073 }, // Animal Farma
   'sp-vila-aricanduva-reino-animal': { lat: -23.539366, lng: -46.536819 }, // Reino Animal Pet Shop
   'sp-vila-carrao-cekerelle-cafe': { lat: -23.551076, lng: -46.541053 }, // Cekerelle Café
-  'sp-vila-cisper-patricia-oliveira-podologa': { lat: -23.491993, lng: -46.492961 }, // Patrícia Oliveira Podóloga
-  'sp-vila-cisper-ear-studio': { lat: -23.496419, lng: -46.496735 }, // E.A.R. Studio Treinamento Funcional
+  'sp-vila-cisper-patricia-oliveira-podologa': { lat: -23.492238, lng: -46.494152 }, // Patrícia Oliveira Podóloga
+  'sp-vila-cisper-ear-studio': { lat: -23.499917, lng: -46.494459 }, // E.A.R. Studio Treinamento Funcional
   'sp-vila-formosa-paraiso-silvestre': { lat: -23.563129, lng: -46.548983 }, // Paraíso Silvestre Veterinário
   'sp-vila-granada-inphormatika': { lat: -23.524387, lng: -46.507370 }, // Inphormatika Assistência Técnica
   'sp-vila-granada-tudo-de-banho-pet': { lat: -23.522027, lng: -46.509383 }, // Tudo de banho Pet
   'sp-vila-re-camisetas-rapido': { lat: -23.530505, lng: -46.490821 }, // Camisetas Rápido
   'sp-vila-re-paula-pets': { lat: -23.524158, lng: -46.499550 }, // Paula Pets
-  'sp-vila-silvia-amigaozao-pet-shop': { lat: -23.498631, lng: -46.506633 }, // Amigãozão Pet Shop e Clínica Veterinária
+  'sp-vila-silvia-amigaozao-pet-shop': { lat: -23.501473, lng: -46.505615 }, // Amigãozão Pet Shop e Clínica Veterinária
   'sp-penha-decor-colors': { lat: -23.516910, lng: -46.509294 }, // Decor Colors Penha
   'sp-penha-love-vet': { lat: -23.516168, lng: -46.543279 }, // Clínica Veterinária Love.vet
   'sp-penha-clube-esportivo': { lat: -23.523135, lng: -46.550764 }, // Clube Esportivo da Penha
